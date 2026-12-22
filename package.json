@@ -1,26 +1,16 @@
 {
-  "name": "",
+  "name": "deep-work-tracker",
+  "version": "1.0.0",
+  "private": true,
   "type": "module",
-  "version": "0.0.1",
-  "engines": {
-    "node": ">=22.12.0"
-  },
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview",
-    "astro": "astro"
-  },
-  "dependencies": {
-    "@astrojs/node": "^11.1.6",
-    "@libsql/client": "^0.18.0",
-    "astro": "^7.2.7"
-  },
-  "allowScripts": {
-    "esbuild": true
+    "start": "bun src/main.ts serve",
+    "demo": "bun test/demo.ts",
+    "test": "bun test",
+    "check": "tsc --noEmit"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.10",
-    "typescript": "~5.7"
+    "@types/bun": "1.4.4",
+    "typescript": "7.1.2"
   }
 }

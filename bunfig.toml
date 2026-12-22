@@ -1,0 +1,5 @@
+# The tracker runs on Bun alone. These two packages only check the types while developing.
+[install]
+exact = true
+# Never take a version published less than three days ago (in seconds): bad ones get noticed.
+minimumReleaseAge = 259200

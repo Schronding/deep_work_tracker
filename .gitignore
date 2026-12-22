@@ -48,3 +48,8 @@ Thumbs.db
 # TypeScript
 # =========================
 *.tsbuildinfo
+# =========================
+# Your work data, if it is ever kept in here
+# =========================
+data/
+DeepWork/
