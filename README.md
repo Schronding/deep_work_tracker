@@ -29,7 +29,7 @@ Run the same line again to repair it. `deepwork uninstall` removes it and keeps 
 
 In a terminal, `deepwork` lists the commands.
 
-**On a second computer:** install it there too. Then, on the one that sleeps, set `DEEPWORK_PEER` in `~/.config/deepwork.env` and run `install` again. It needs SSH from that computer to the other, without a password.
+**On a second computer:** install it there too. Then, on the one that sleeps, set `DEEPWORK_PEER` in `~/.config/deepwork.env` and run `install` again. It needs SSH from that computer to the other without typing a password: try it with `deepwork sync`. From then on they meet once a minute, and what either one wrote is on both.
 
 ## Your data
 
@@ -37,7 +37,7 @@ In `~/DeepWork`, which can be opened as a vault in Obsidian. Its own `README.md`
 
 ## The code
 
-About 3,300 lines of TypeScript and no packages. Each file starts by saying what it does. In the order worth reading:
+About 3,500 lines of TypeScript, and nothing to download when it runs. Each file starts by saying what it does. In the order worth reading:
 
 | File | What it does |
 |---|---|

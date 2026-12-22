@@ -1,4 +1,7 @@
 # Measured on 22 December 2026 in a VM with Plasma 6.8.4 (Wayland), nixpkgs 4d32be5, SDDM autologin
+
+## Before building
+
 - D-Bus org.freedesktop.ScreenSaver GetSessionIdleTime: "GetSessionIdleTime is not supported on this platform". Unusable on Wayland.
 - KWin offers ext_idle_notifier_v1 (version 2); swayidle 1.9.1 fires "timeout" and "resume" correctly. A video playing in Chromium (wake lock) keeps it from firing; without the video it fires.
 - logind IdleHint stays "no"; LockedHint turns "yes" on lock.
@@ -11,3 +14,16 @@
 - Bun 1.4.4: Bun.WebView drives the system Chromium headless (navigate, click, type, press, evaluate, screenshot).
 - Who is asking: the kernel's list (/proc/net/tcp) names the account behind each connection to 127.0.0.1. Tried with a second account and root: both refused, the owner allowed, about 0.3 ms per request.
 - src/desktop.ts was tried by hand in the same session: the eye alarm closed itself after its seconds, a typed reply came back as text, a button came back by name, and stillness was noticed. It has no automatic test yet, and no sound was heard: the VM has no speakers.
+
+## The finished tracker, the same day
+
+- **swayidle was replaced by hypridle** (0.1.8). With an ordinary watcher, a video that starts by itself hides your return, and after it closes the watcher stays stuck. hypridle runs two watchers, one of them for the keyboard and mouse only (`ignore_inhibit`). Its listeners print to its own output, and it works on KWin. When the input moves and the ordinary watcher doesn't follow, it has to be restarted.
+- Hotkeys: `X-KDE-Shortcuts=Pause,Meta+Space` registers both keys, right after installing. Neither works on the lock screen.
+- `org.kde.osdService showText` with an SVG file as its icon shows for about two seconds, over any window.
+- The eye alarm showed over a full-screen window and closed itself. A note typed into "The hour is done" reached the log.
+- The service runs with `ProtectHome=tmpfs`: it saw the data, the backups, its program and its settings, and not a private file next to them. `xdg-open` has to go through `systemd-run`, or the browser starts without a home folder.
+- Another account got "another account" and no data.
+- `kill -9`: running again after 5 seconds, with the hour still going.
+- The power cut in the middle of an hour: paused at most 30 seconds before the cut, and the notification was there after the next login. A notification sent before Plasma's panel is up waits for it.
+- Copying over SSH to a second account: both had everything, by hand and by the timer.
+- Ten years of invented work (292,000 lines, 24 MB): read in 0.8 s, 0.08 s for a click, 1 ms for each second's check, 330 MB of memory.

@@ -1,60 +1,43 @@
 # Progress on R-16, 22 December 2026
 
-From Brendan, for the user and the local model. The work stopped at a usage limit, partway through.
+For the user and the local model. **The first version is finished**: the app, the installer and the documents. It hasn't run on the real computers yet, only on a virtual one with the same Plasma.
 
-**There's no app to run yet.** The core is written and tested. The page, the command, the installer, and the documents R-16 asks for (requirements, stack recommendation, v1/v2 plan, test plan) are not.
+## Where things are
+
+| | |
+|---|---|
+| How to install and use it | `README.md` |
+| Requirements, with the answers to R-16's questions | `docs/requirements.md` |
+| Stack, and when to stop and use something else | `docs/stack.md` |
+| What's in v1, v2, and left out | `docs/plan.md` |
+| Test plan | `docs/tests.md` |
+| Research, with sources and how sure each claim is | `docs/research/` |
+| What was measured on Plasma | `docs/measured.md` |
 
 ## What was done
 
-- Read the first attempt in this repo and moved it to `old/`. Nothing was deleted.
-- Read the definitions, the scoreboard and the "how deep is this task" chapters in the book.
-- Measured alarms, hotkeys and idle detection in a virtual machine with the same Plasma (6.8.4): `docs/measured.md`.
-- Wrote the core in TypeScript on Bun, with no runtime packages:
-
-| File | What it does | Checked by |
-|---|---|---|
-| `src/timeline.ts` | turns every device's events into sessions; the offline merge | tests, 400 random histories |
-| `src/alarms.ts` | when to ring: eyes, end of the hour, "are you working?", 24 hours | tests that play whole days |
-| `src/store.ts`, `src/formats.ts` | the Markdown files | tests: power cut, hand edits, two computers apart |
-| `src/month.ts`, `src/days.ts` | the month's numbers | a month worked out by hand, 150 random ones |
-| `src/guard.ts` | keeps out other accounts and other web pages | tests, and tried with a second account |
-| `src/desktop.ts` | notifications, sounds, stillness | tried by hand only |
-| `src/board.ts` | column limits | no test yet |
-
-All 84 tests pass (`bun test`). For the merge, the alarms, the formats and the guard, rules were also broken on purpose to see that a test notices.
-
-## What was measured, and matters
-
-- In full screen, Plasma hides normal notifications. An eye alarm must be a "critical" one, and must close itself.
-- "What did you do?" can be typed inside the notification: one click, one line, Enter.
-- Hotkeys, the Pause key included, install without admin rights and without logging out.
-- Other accounts on the computer can reach a local web app, so the tracker checks who is asking.
+- **Research:** seven reports. Their sources are linked; where only a summary could be read, they say so.
+- **The app:** board, 55-minute hours, free timers, eye alarm, the two questions ("are you working?", "still going?"), calendar, month with a review, corrections, daily backups, and copying between two computers.
+- **Checked by:** 123 automatic tests, one of them a whole day in a real browser. On a virtual computer with Plasma: installing, the hotkeys, the alarms over a full-screen window, a crash, a power cut, copying over SSH, uninstalling.
+- **An independent review** of the finished code found 7 faults. All were real, and all are fixed, each with a test. The worst: time with the computer switched off counted as work, half-typed text could vanish, and another account on the computer could get in.
 
 ## What was decided (open to change)
 
-1. **Stack:** one small Bun program per computer, a plain web page, and Markdown files. No database, no framework, no cloud. The comparison with existing tools, Super Productivity above all, isn't finished, so this isn't yet a recommendation.
-2. **Truth:** each device adds lines to a log only it writes; each card is one file that never moves and is never deleted. So logs can't conflict, and two versions of a card get merged with both texts kept.
-3. **Merge rule:** you do one thing at a time. Starting or resuming anything pauses what was running, on any device.
-4. **Where the files live:** in a folder of their own, outside the notes.
-5. **Board:** 9, 4 and 3 are hard limits. A thought that doesn't fit, or a far deadline, waits as a card in "Later", off the board.
-6. **The hour:** ends by itself at 55 minutes of work, so a forgotten one can't grow. An eye alarm due in its last 3 minutes waits for the end.
-7. **Skills worth learning:** each note can name a skill and say "I got stuck". The month lists them by times stuck, then by how many projects they serve.
+1. **Everything is a line in a log**, cards too. This changed today: cards were separate files, and the research showed how those lose edits. The price: cards are moved on the tracker's page, not in Obsidian.
+2. **Your data is in its own folder**, `DeepWork`, outside any notes vault. Obsidian can open it as a second one.
+3. **The limits refuse a card, never a thought.** What doesn't fit waits in Later.
+4. **The end of the hour is an eye alarm too:** look away first, then write.
+5. **No scores, streaks or missed days.**
+6. **rsync, as you wanted,** but it only carries copies. The tracker puts them together.
 
 ## Not confirmed
 
-- Seven research agents were covering the 12 questions. None had finished, and nothing here rests on them. Still without sources: 55/5 against other rhythms, the 20-20-20 evidence, limits for one person, why trackers get abandoned, Syncthing against rsync, the phone.
-- Two computers were simulated in tests (as Syncthing and as rsync would copy). No real sync tool has run.
-- Nothing has run on the real desktop, laptop or a phone.
-
-## What's left, in order
-
-1. Finish the research, and correct the decisions above where it disagrees.
-2. The program that joins the parts, the page (board, timer, calendar, month), the command and the installer.
-3. The end-to-end walkthrough in a browser, and the whole tracker in the Plasma virtual machine.
-4. The four documents.
-5. Later: sync between the computers, then the phone.
+- **Sound.** The virtual computer has no speakers. The right program ran at the right moments; nobody has heard it.
+- **The real computers:** their graphics, more than one screen, a Bluetooth headset, real sleep.
+- **Whether you'll use it.** `docs/stack.md` has a rule for that, after two weeks.
+- No study supports 9, 4 and 3, or 55/5 over other rhythms. They're sensible starts, and `settings.md` changes them.
 
 ## Questions for the user
 
-- Is the phone an iPhone or an Android? It decides how the pause button gets there.
-- Can `old/` be deleted? It stays in git's history.
+1. Is the phone an iPhone or an Android? The page for it comes next, and it decides the details.
+2. Can `old/`, the first attempt, be deleted? It stays in git's history.

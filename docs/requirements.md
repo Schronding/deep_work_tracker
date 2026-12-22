@@ -25,7 +25,7 @@ What the tracker must do, for whoever builds it or changes it. **v1** is built. 
 | T4 | "5 more minutes" extends it. The minutes since the end count too. | v1 |
 | T5 | Free timers run until stopped. | *yours*, v1 |
 | T6 | Pause and resume from any window with one key. | *yours*, v1 |
-| T7 | If the computer sleeps during an hour, the timer stops when it slept, and you can say you were working. | v1 |
+| T7 | If the computer sleeps or is switched off during an hour, that time doesn't count, and you can say you were working. A free timer goes on: you don't cook at the computer. | v1 |
 | T8 | Mistakes can be corrected: it ended earlier, it never happened, work without the timer. | v1 |
 
 **Is 55/5 right?** No ratio is proven best. Five extra minutes each hour cut eye strain without losing output in 42 data-entry workers. Typing at the screen doesn't rest the eyes, hence the order in T3.
@@ -67,6 +67,7 @@ What the tracker must do, for whoever builds it or changes it. **v1** is built. 
 | M3 | A note can name a skill and say "I got stuck". The month lists skills by days stuck, then by how many projects they serve. | v1 |
 | M4 | The month shows deep hours, deep days, finished cards and rested eye alarms, each beside the month before; a mark for each deep hour; projects and details. | v1 |
 | M5 | Four review questions, the last one a plan: "if ... happens, then I will ...". | v1 |
+| M7 | Nothing you type on the page gets lost when it draws itself again. | v1 |
 | M6 | No scores, streaks, missed days or praise. After a gap it asks about nothing old. | v1 |
 
 **Are two tags enough?** Yes, with the skill as a third, optional one. It answers "what should I learn?", which a "learning" tag hides.
@@ -76,13 +77,14 @@ What the tracker must do, for whoever builds it or changes it. **v1** is built. 
 | | Requirement | |
 |---|---|---|
 | S1 | Each computer works alone. When they meet, each gets the other's log, with rsync over SSH and Tailscale. | *yours*, v1 |
-| S2 | No computer is the master. An old copy can't replace a longer one. | v1 |
+| S2 | No computer is the master, and no line that either one wrote gets lost. One that was set up again, or went back to an old backup, gets its own past back from the other. | v1 |
+| S7 | Settings and reviews are edited by hand. If both computers changed one while apart, the later settings win, and a review keeps both texts. | v1 |
 | S3 | A backup a day, opened and compared after it's made. The last 14 days and the first of each month are kept. | *yours*, v1 |
 | S4 | The page answers only your account and its own address, not other accounts or web pages. | v1 |
 | S5 | The background program can't see the rest of your home folder. | v1 |
 | S6 | The phone: the same page, through `tailscale serve`, on the home screen. Taps are saved on the phone and sent later. | later |
 
-**rsync or Syncthing?** Plain two-way rsync lost edits and reported success. It's safe here because every log has one writer and so is only copied one way. Syncthing also works, with one more service to look after.
+**rsync or Syncthing?** Plain two-way rsync lost edits and reported success. Here it only carries copies into a waiting folder, and the tracker takes them in by the rules above. Syncthing also works, with one more service to look after.
 
 **The phone** can't ring every 20 minutes with its screen off; no web page can. That's fine: the alarm is about the computer's screen. HTTPS for it puts the computer's Tailscale name in public records, for good.
 

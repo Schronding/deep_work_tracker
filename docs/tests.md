@@ -13,7 +13,9 @@ CHROMIUM=$(nix build --no-link --print-out-paths nixpkgs#chromium)/bin/chromium 
 | An alarm that doesn't ring, or rings in an empty room | `test/alarms.test.ts`: days played second by second |
 | The board differs between computers | `test/cards.test.ts`: random changes, logs arriving in any order |
 | A power cut, an edit by hand, a copy between computers | `test/store.test.ts` |
-| Notifications, sleep, corrections, limits, backups, rsync | `test/tracker.test.ts` |
+| Notifications, sleep, a power cut in the middle of an hour, corrections, limits, backups | `test/tracker.test.ts` |
+| Two computers: a new disk, an old backup, the same text changed on both | `test/tracker.test.ts`, with the real rsync |
+| Half a sentence lost because the page drew itself again | `test/walkthrough.test.ts` |
 | Wrong totals | `test/month.test.ts`: a month added up by hand, and 150 random ones |
 | Another account or web page using the tracker | `test/guard.test.ts` |
 
