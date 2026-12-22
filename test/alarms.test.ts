@@ -10,7 +10,7 @@ const T0 = Date.UTC(2027, 0, 11, 15, 0, 0);
 const min = (n: number) => T0 + n * MINUTE;
 
 const start = (minute: number, id: string, mode: "hour" | "free" = "hour", device = "desktop"): Event =>
-  ({ at: min(minute), zone: 0, device, kind: "start", session: id, mode, depth: mode === "hour" ? "deep" : "shallow", project: "Alpha", detail: "x", task: "", goal: mode === "hour" ? 55 * MINUTE : 0 });
+  ({ at: min(minute), zone: 0, device, kind: "start", session: id, mode, depth: mode === "hour" ? "deep" : "shallow", project: "Alpha", detail: "x", card: "", goal: mode === "hour" ? 55 * MINUTE : 0 });
 const act = (minute: number, kind: "pause" | "resume" | "stop", session: string): Event => ({ at: min(minute), zone: 0, device: "desktop", kind, session });
 
 interface Day {
@@ -92,6 +92,11 @@ describe("the hour", () => {
   test("a whole one: eyes at 20 and 40, done at 55, break over at 60, and nothing else", () => {
     const rang = play({ minutes: 61, events: [start(0, "a")] });
     expect(only(rang, "look away", "hour", "break", "working")).toEqual(["20 look away", "40.3 look away", "55 hour done", "60 break over"]);
+  });
+
+  test("its end is an eye alarm too: the look-back sound follows, and the 20 minutes start again", () => {
+    const rang = play({ minutes: 76, events: [start(0, "a")], still: [[55.05, 55.6]], before: (a) => a.dontAskFor(999, T0) });
+    expect(only(rang, "look", "hour").slice(4)).toEqual(["55 hour done", "55.3 look back (rested)", "75.3 look away", "75.7 look back (not rested)"]);
   });
 
   test("an eye alarm due just before the end waits for it: one interruption, not two", () => {

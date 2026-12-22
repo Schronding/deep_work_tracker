@@ -13,7 +13,7 @@ const ev = (minute: number, kind: string, session: string, extra: Extra = {}, de
 const hour = (minute: number, id: string, device = "desktop", goal = 55) =>
   ev(minute, "start", id, { mode: "hour", depth: "deep", project: "Alpha", detail: "writing", task: "t1", goal: goal * MINUTE }, device);
 const free = (minute: number, id: string, device = "desktop") =>
-  ev(minute, "start", id, { mode: "free", depth: "shallow", project: "Life", detail: "dishes", task: "", goal: 0 }, device);
+  ev(minute, "start", id, { mode: "free", depth: "shallow", project: "Life", detail: "dishes", card: "", goal: 0 }, device);
 
 const at = (minute: number, ...events: Event[]) => {
   const sessions = sessionsFrom(events, min(minute));

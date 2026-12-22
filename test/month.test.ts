@@ -4,20 +4,20 @@ import { addDays, addMonths, dayOf, daysOf, overlap, together, total, weekOf } f
 import { monthOfNumbers, strokes } from "../src/month";
 import { DEFAULTS } from "../src/settings";
 import { MINUTE, sessionsFrom } from "../src/timeline";
-import type { Event, Task } from "../src/types";
+import type { Event, Card } from "../src/types";
 import { randomFrom } from "./random";
 
 const zone = -360;
 /** "11 09:00" is 11 January 2027, 9 in the morning, in Mexico City. */
 const at = (when: string) => { const [d, t] = when.split(" "); return Date.parse(`2027-01-${d}T${t}:00Z`) - zone * MINUTE; };
 const E = (when: string, e: object) => ({ at: at(when), zone, device: "desktop", ...e }) as unknown as Event;
-const hour = (when: string, session: string, more: object = {}) => E(when, { kind: "start", session, mode: "hour", depth: "deep", project: "Alpha", detail: "writing", task: "", goal: 55 * MINUTE, ...more });
-const free = (when: string, session: string, more: object = {}) => E(when, { kind: "start", session, mode: "free", depth: "shallow", project: "Life", detail: "dishes", task: "", goal: 0, ...more });
+const hour = (when: string, session: string, more: object = {}) => E(when, { kind: "start", session, mode: "hour", depth: "deep", project: "Alpha", detail: "writing", card: "", goal: 55 * MINUTE, ...more });
+const free = (when: string, session: string, more: object = {}) => E(when, { kind: "start", session, mode: "free", depth: "shallow", project: "Life", detail: "dishes", card: "", goal: 0, ...more });
 const act = (when: string, kind: string, session: string, more: object = {}) => E(when, { kind, session, ...more });
-const card = (id: string, done: string): Task => ({ id, title: `Card ${id}`, column: "done", project: "Alpha", detail: "", due: null, created: "2027-01-01", done, depth: "deep", order: 0, body: "" });
+const card = (id: string, done: number): Card => ({ id, title: `Card ${id}`, column: "done", project: "Alpha", detail: "", due: "", link: "", created: 0, moved: done, done: { at: done, zone, from: "deep" }, order: 0 });
 
 const NOW = Date.UTC(2027, 1, 10);
-const month = (events: Event[], tasks: Task[] = []) => monthOfNumbers("2027-01", sessionsFrom(events, NOW), events, tasks, DEFAULTS, NOW);
+const month = (events: Event[], cards: Card[] = []) => monthOfNumbers("2027-01", sessionsFrom(events, NOW), events, cards, DEFAULTS, NOW);
 
 describe("days", () => {
   test("night work belongs to the day before", () => {
@@ -43,23 +43,24 @@ describe("days", () => {
 
 describe("a small month, checked by hand", () => {
   const events = [
-    hour("11 09:00", "a", { task: "t1" }), act("11 09:20", "pause", "a"), act("11 09:26", "resume", "a"), // ends 10:01, one 6-minute pause
+    hour("11 09:00", "a", { card: "t1" }), act("11 09:20", "pause", "a"), act("11 09:26", "resume", "a"), // ends 10:01, one 6-minute pause
     act("11 10:02", "note", "a", { text: "outline", skill: "TypeScript", stuck: true }),
-    hour("11 10:05", "b", { task: "t1", detail: "Writing" }), // the same tag, spelled another way; ends 11:00
+    hour("11 10:05", "b", { card: "t1", detail: "Writing" }), // the same tag, spelled another way; ends 11:00
     act("11 11:01", "note", "b", { text: "draft", skill: "typescript" }),
     hour("11 23:40", "c", { project: "Beta", detail: "exam" }), act("12 00:10", "stop", "c"), // 30 minutes over midnight
-    act("12 00:11", "note", "c", { skill: "typescript" }),
+    act("12 00:11", "note", "c", { skill: "typescript", stuck: true }), // stuck twice, but it's still the 11th
     free("13 18:00", "d"), act("13 18:45", "stop", "d"),
     hour("14 09:00", "slip"), act("14 09:00", "stop", "slip"), // under a minute: a slip
     hour("31 23:50", "e"), // 31 January, runs into February: belongs to January
     E("11 12:00", { kind: "here", from: at("11 08:55"), to: at("11 12:00") }), // 185 minutes at the computer
     E("11 09:20", { kind: "eyes", rested: true }), E("11 09:46", { kind: "eyes", rested: false }), E("11 11:20", { kind: "eyes", rested: true }),
   ];
-  const m = month(events, [card("t1", "2027-01-11 11:05:00"), card("old", "2026-12-30 10:00:00")]);
+  const m = month(events, [card("t1", at("11 11:05")), card("old", at("01 03:00"))]); // the second was finished in the night of 31 December
 
   test("time, days and hours", () => {
     expect(m.deep / MINUTE).toBe(55 + 55 + 30 + 55);
     expect(m.shallow / MINUTE).toBe(45);
+    expect(m.free / MINUTE).toBe(45);
     expect(m.deepDays).toBe(2); // the 11th (with the night) and the 31st
     expect(m.hours).toEqual({ started: 4, full: 3 });
     expect(m.days.find((d) => d.day === "2027-01-11")!.deep / MINUTE).toBe(140);
@@ -73,7 +74,11 @@ describe("a small month, checked by hand", () => {
     const week = m.weeks.find((w) => w.week === "2027-01-11")!;
     expect(week.strokes.map((s) => [s.session, Math.round(s.part * 100), s.finished])).toEqual([["a", 100, ""], ["b", 100, "Card t1"], ["c", 55, ""]]);
     expect(m.weeks.map((w) => w.week)).toEqual(["2026-12-28", "2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"]);
-    expect(m.finished.map((f) => f.title)).toEqual(["Card t1"]);
+    expect(m.finished).toEqual([{ title: "Card t1", day: "2027-01-11", depth: "deep", project: "Alpha" }]);
+  });
+  test("the tally: deep work in a free timer gets a stroke for each 55 minutes", () => {
+    const list = month([free("15 09:00", "long", { depth: "deep" }), act("15 11:04", "stop", "long")]);
+    expect(list.weeks.flatMap((w) => w.strokes).map((s) => Math.round(s.part * 100))).toEqual([100, 100, 25]); // 124 minutes
   });
   test("pauses, eyes, and time at the computer without a timer", () => {
     expect(m.pauses).toEqual({ count: 1, perDeepHour: 1 / (195 / 60), typical: 6 * MINUTE });
@@ -81,7 +86,7 @@ describe("a small month, checked by hand", () => {
     expect(m.computer.here / MINUTE).toBe(185);
     expect(m.computer.tracked / MINUTE).toBe(110);
   });
-  test("skills: what stopped him first, with the projects it serves", () => {
+  test("skills: what stopped you first, by days, with the projects it serves", () => {
     expect(m.skills).toEqual([{ name: "typescript", time: 140 * MINUTE, times: 3, stuck: 1, projects: ["Alpha", "Beta"] }]);
     expect(m.unwritten).toBe(2); // c has a skill but no words, e has nothing
   });
@@ -100,7 +105,7 @@ test("whatever happens, every chart adds up to the same time", () => {
     for (let i = 0; i < 60; i++) {
       const when = Date.parse("2026-12-28T00:00Z") + random(40 * 24 * 60) * MINUTE;
       const zoneNow = [-360, -360, 60, 330][random(4)]!;
-      const start = { at: when, zone: zoneNow, device: "desktop", kind: "start", session: `s${i}`, project: ["Alpha", "alpha ", "Beta", ""][random(4)], detail: ["x", "y", ""][random(3)], task: "" };
+      const start = { at: when, zone: zoneNow, device: "desktop", kind: "start", session: `s${i}`, project: ["Alpha", "alpha ", "Beta", ""][random(4)], detail: ["x", "y", ""][random(3)], card: "" };
       events.push((random(2) ? { ...start, mode: "hour", depth: random(3) ? "deep" : "shallow", goal: 55 * MINUTE } : { ...start, mode: "free", depth: "shallow", goal: 0 }) as Event);
       if (random(3)) events.push({ at: when + random(90) * MINUTE, zone: zoneNow, device: "desktop", kind: "pause", session: `s${i}` });
       if (random(3)) events.push({ at: when + random(200) * MINUTE, zone: zoneNow, device: "desktop", kind: "stop", session: `s${i}` });
@@ -113,6 +118,7 @@ test("whatever happens, every chart adds up to the same time", () => {
     for (const p of m.projects) expect(add(p.details)).toEqual([p.deep, p.shallow]);
     const drawn = strokes(sessionsFrom(events, NOW), [], DEFAULTS, NOW).filter((s) => s.day.startsWith("2027-01"));
     expect(m.weeks.flatMap((w) => w.strokes).filter((s) => s.day.startsWith("2027-01")).length).toBe(drawn.length);
+    expect(m.free).toBeLessThanOrEqual(m.deep + m.shallow);
   }
 });
 

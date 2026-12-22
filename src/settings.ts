@@ -49,14 +49,26 @@ export const DEFAULTS = Object.fromEntries(
   Object.entries(SETTINGS).map(([key, [, value]]) => [key, value]),
 ) as unknown as Settings;
 
-/** Takes the values that make sense from what settings.md says, and the defaults for the rest. */
-export function settingsFrom(values: Record<string, unknown>): Settings {
+/** Reads settings.md. A line that makes no sense keeps the usual value, and is reported. */
+export function settingsFrom(text: string): { settings: Settings; problems: { line: number; text: string }[] } {
   const settings = { ...DEFAULTS };
-  for (const [key, [name, , min, max]] of Object.entries(SETTINGS)) {
-    const value = Number(values[name]);
-    if (values[name] !== undefined && values[name] !== "" && value >= min && value <= max) {
-      settings[key as keyof Settings] = value;
-    }
-  }
-  return settings;
+  const problems: { line: number; text: string }[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    const m = /^\s*(?:[-*+]\s+)?([a-z]+(?:_[a-z]+)*)\s*:\s*(\S+)/i.exec(line);
+    const found = m && Object.entries(SETTINGS).find(([, [name]]) => name === m[1]!.toLowerCase());
+    if (!m || !found) return;
+    const [key, [, , min, max]] = found;
+    const value = Number(m[2]);
+    if (value >= min && value <= max) settings[key as keyof Settings] = value;
+    else problems.push({ line: i + 1, text: line.trim() });
+  });
+  return { settings, problems };
 }
+
+/** settings.md as it's first written. */
+export const SETTINGS_FILE = `# Settings
+
+Change a number, and the tracker sees it within seconds. Both computers share this file.
+
+${Object.values(SETTINGS).map(([name, value, min, max, meaning]) => `- ${name}: ${value}\n  ${meaning[0]!.toUpperCase()}${meaning.slice(1)}. From ${min} to ${max}.`).join("\n")}
+`;

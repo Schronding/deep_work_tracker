@@ -75,7 +75,7 @@ export function sessionsFrom(events: Event[], now: number): Session[] {
   for (const event of inOrder(events)) {
     if (event.at > now) break; // from a device whose clock runs ahead: it hasn't happened yet
     goalBefore(event.at);
-    if (event.kind === "eyes" || event.kind === "here") continue;
+    if (!("session" in event)) continue; // about the board, or your eyes
 
     if (event.kind === "start") {
       if (all.has(event.session)) continue; // the same event twice
@@ -85,7 +85,7 @@ export function sessionsFrom(events: Event[], now: number): Session[] {
       }
       running = {
         id: event.session, mode: event.mode, depth: event.depth, project: event.project, detail: event.detail,
-        task: event.task, device: event.device, started: event.at, zone: event.zone, spans: [{ from: event.at, to: null }],
+        card: event.card, device: event.device, started: event.at, zone: event.zone, spans: [{ from: event.at, to: null }],
         goal: event.goal, ended: null, how: null, pauses: 0, note: "", skill: "", stuck: false,
       };
       all.set(running.id, running);
@@ -123,7 +123,7 @@ export function sessionsFrom(events: Event[], now: number): Session[] {
         if (session.ended === null) end(session, event.at, "stopped");
         break;
       case "away": {
-        const to = Math.min(event.to, event.at); // he can only have been away in the past
+        const to = Math.min(event.to, event.at); // you can only have been away in the past
         if (event.from >= to) break;
         session.spans = takeOut(session.spans, event.from, to);
         if (running === session && session.spans.at(-1)?.to !== null) session.spans.push({ from: event.at, to: null });

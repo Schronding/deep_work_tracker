@@ -24,8 +24,8 @@ export interface Message {
   seconds?: number;
 }
 
-/** What the user did: pressed a button, typed a reply, or nothing (null). */
-export type Answer = { button: string } | { text: string } | null;
+/** What you did: pressed a button, typed a reply, or nothing (null). */
+export type Answer = { button?: string; text?: string } | null;
 
 export interface Shown {
   answer: Promise<Answer>;
@@ -34,7 +34,13 @@ export interface Shown {
 
 export interface Desktop {
   notify(message: Message): Shown;
+  /** A few words in the middle of the screen for two seconds, like when you change the volume. */
+  say(icon: Message["icon"], words: string): void;
   play(sound: Sound): void;
+  /** Opens the tracker's page. `where` is the part after "#". */
+  open(where: string): void;
+  /** What's missing on this computer, in words for the page. */
+  problems(): string[];
   /** Calls back with how long nobody has touched the keyboard or mouse: 0 means active now. */
   watchPresence(onChange: (idleSince: number | null) => void): () => void;
 }

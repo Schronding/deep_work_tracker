@@ -1,15 +1,16 @@
 // month.ts: the numbers of one month, worked out from the sessions. The Month page draws them
 // and report.ts writes them down, so both always say the same.
+import { same } from "./cards";
 import { dayOf, daysOf, monthOf, overlap, together, total, weekOf, type Stretch } from "./days";
 import type { Settings } from "./settings";
-import { worked } from "./timeline";
-import type { Event, Session, Task } from "./types";
+import { MINUTE, worked } from "./timeline";
+import type { Card, Event, Session } from "./types";
 
 /** One deep session on the tally: a full stroke is a whole hour, a shorter one is part of it. */
 export interface Stroke {
   session: string;
   day: string;
-  /** How much of an hour's work it holds: 1 is all 55 minutes. */
+  /** How much of its hour it holds: 1 is all 55 minutes. */
   part: number;
   project: string;
   detail: string;
@@ -30,7 +31,8 @@ export interface Month {
   month: string;
   deep: number;
   shallow: number;
-  /** Days with any deep work, and days with any work at all. */
+  /** The part of both that came from free timers: cooking, cleaning, and what was added by hand. */
+  free: number;
   deepDays: number;
   days: { day: string; deep: number; shallow: number }[];
   weeks: { week: string; strokes: Stroke[] }[];
@@ -43,13 +45,11 @@ export interface Month {
   eyes: { rang: number; rested: number };
   /** Time at the computer, and how much of it had a timer running. */
   computer: { here: number; tracked: number };
+  /** `stuck` counts days, so one bad afternoon doesn't make a skill look urgent. */
   skills: { name: string; time: number; times: number; stuck: number; projects: string[] }[];
   finished: { title: string; day: string; depth: string; project: string }[];
   unwritten: number;
 }
-
-/** "Writing  Article 1" and "writing article 1" are the same tag. */
-export const same = (tag: string) => tag.trim().replace(/\s+/g, " ").toLowerCase();
 
 const median = (values: number[]) => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -58,29 +58,34 @@ const median = (values: number[]) => {
 
 const spansOf = (session: Session, now: number): Stretch[] => session.spans.map((s) => [s.from, Math.max(s.from, s.to ?? now)]);
 
-/** The deep sessions as strokes, oldest first, with a circle on the one that finished each card. */
-export function strokes(sessions: Session[], tasks: Task[], settings: Settings, now: number): Stroke[] {
-  const deep = sessions.filter((s) => s.depth === "deep" && worked(s.spans, now) >= 60_000);
-  const circle = new Map<string, string>();
-  for (const task of tasks) {
-    if (!task.done) continue;
-    // The last deep session on that card is the one that finished it.
-    const last = deep.filter((s) => s.task === task.id).at(-1);
-    if (last) circle.set(last.id, task.title);
+/**
+ * The deep sessions as strokes, oldest first, with a circle on the one that finished each card.
+ * An hour is one stroke. Deep work in a free timer gets a stroke for every 55 minutes.
+ */
+export function strokes(sessions: Session[], cards: Card[], settings: Settings, now: number): Stroke[] {
+  const deep = sessions.filter((s) => s.depth === "deep" && worked(s.spans, now) >= MINUTE);
+  const finished = new Map<string, string>();
+  for (const card of cards) {
+    // The last deep session on a card, before it was finished, is the one that finished it.
+    const last = card.done && deep.filter((s) => s.card === card.id && s.started <= card.done!.at).at(-1);
+    if (last) finished.set(last.id, card.title);
   }
-  return deep.map((s) => ({
-    session: s.id,
-    day: dayOf(s.started, s.zone, settings.dayStartsAt),
-    part: Math.min(1, worked(s.spans, now) / (settings.workFor * 60_000)),
-    project: s.project, detail: s.detail, note: s.note,
-    finished: circle.get(s.id) ?? "",
-  }));
+  return deep.flatMap((s) => {
+    const whole = s.goal || settings.workFor * MINUTE;
+    const parts: number[] = [];
+    for (let left = worked(s.spans, now); left >= MINUTE; left -= whole) parts.push(Math.min(1, left / whole));
+    return parts.map((part, i) => ({
+      session: s.id, day: dayOf(s.started, s.zone, settings.dayStartsAt), part,
+      project: s.project, detail: s.detail, note: s.note,
+      finished: i === parts.length - 1 ? (finished.get(s.id) ?? "") : "",
+    }));
+  });
 }
 
-export function monthOfNumbers(month: string, all: Session[], events: Event[], tasks: Task[], settings: Settings, now: number): Month {
+export function monthOfNumbers(month: string, all: Session[], events: Event[], cards: Card[], settings: Settings, now: number): Month {
   const day = (ms: number, zone: number) => dayOf(ms, zone, settings.dayStartsAt);
   const inMonth = (ms: number, zone: number) => monthOf(day(ms, zone)) === month;
-  const sessions = all.filter((s) => inMonth(s.started, s.zone) && worked(s.spans, now) >= 60_000); // under a minute was a slip
+  const sessions = all.filter((s) => inMonth(s.started, s.zone) && worked(s.spans, now) >= MINUTE); // under a minute was a slip
   const time = (s: Session) => worked(s.spans, now);
   const sum = (list: Session[]) => list.reduce((t, s) => t + time(s), 0);
   const deep = sessions.filter((s) => s.depth === "deep");
@@ -119,13 +124,14 @@ export function monthOfNumbers(month: string, all: Session[], events: Event[], t
 
   const weeks = new Map<string, Stroke[]>();
   for (const d of daysOf(month)) weeks.set(weekOf(d), []);
-  for (const stroke of strokes(sessions, tasks, settings, now)) weeks.get(weekOf(stroke.day))?.push(stroke);
+  for (const stroke of strokes(sessions, cards, settings, now)) weeks.get(weekOf(stroke.day))?.push(stroke);
 
-  const done = tasks.filter((t) => t.done && monthOf(t.done.slice(0, 10)) === month);
+  const done = cards.filter((c) => c.done && inMonth(c.done.at, c.done.zone)).sort((a, b) => a.done!.at - b.done!.at);
   return {
     month,
     deep: sum(deep),
     shallow: sum(sessions) - sum(deep),
+    free: sum(sessions.filter((s) => s.mode === "free")),
     deepDays: new Set(deep.map((s) => day(s.started, s.zone))).size,
     days: daysOf(month).map((d) => {
       const { deep, shallow } = share(d, sessions.filter((s) => day(s.started, s.zone) === d));
@@ -147,12 +153,13 @@ export function monthOfNumbers(month: string, all: Session[], events: Event[], t
     computer: { here: total(here), tracked: total(overlap(here, sessions.flatMap((s) => spansOf(s, now)))) },
     skills: by(sessions.filter((s) => s.skill), (s) => s.skill, "")
       .map(({ name, group }) => ({
-        name, time: sum(group), times: group.length, stuck: group.filter((s) => s.stuck).length,
+        name, time: sum(group), times: group.length,
+        stuck: new Set(group.filter((s) => s.stuck).map((s) => day(s.started, s.zone))).size,
         projects: by(group.filter((s) => s.project), (s) => s.project, "").map((p) => p.name),
       }))
-      // Most worth learning first: what stopped you most often, then what serves the most projects.
+      // Most worth learning first: what stopped you on most days, then what serves the most projects.
       .sort((a, b) => b.stuck - a.stuck || b.projects.length - a.projects.length || b.time - a.time),
-    finished: done.map((t) => ({ title: t.title, day: t.done!.slice(0, 10), depth: t.depth ?? "", project: t.project })).sort((a, b) => (a.day < b.day ? -1 : 1)),
+    finished: done.map((c) => ({ title: c.title, day: day(c.done!.at, c.done!.zone), depth: c.done!.from === "deep" ? "deep" : "shallow", project: c.project })),
     unwritten: sessions.filter((s) => s.mode === "hour" && s.ended !== null && !s.note).length,
   };
 }

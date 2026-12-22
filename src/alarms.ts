@@ -31,18 +31,18 @@ export type Alarm =
 
 /** No tick for this long means the computer slept. A busy computer can miss a few seconds. */
 const SLEPT = 60_000;
-/** Time to finish the word he was typing when the eye alarm rang. */
+/** Time to finish the word you were typing when the eye alarm rang. */
 const GRACE = 5_000;
 /** An eye alarm this close to the end of the hour waits for it: one interruption, not two. */
 const NEAR_THE_END = 3 * MINUTE;
 
 export class Alarms {
   quietUntil = 0;
+  settings: Settings;
   #device: string;
-  #settings: Settings;
   #last: number | null = null;
   #hereSince: number | null = null;
-  #screen = 0; // time at the screen since his eyes last rested
+  #screen = 0; // time at the screen since your eyes last rested
   #untracked = 0; // time at the screen with nothing running
   #dontAskBefore = 0;
   #askedForgot = new Map<string, number>();
@@ -52,18 +52,18 @@ export class Alarms {
 
   constructor(device: string, settings: Settings) {
     this.#device = device;
-    this.#settings = settings;
+    this.settings = settings;
   }
 
   /** Time until the next eye alarm, for the page. */
   get eyesIn(): number {
-    return Math.max(0, this.#settings.eyesEvery * MINUTE - this.#screen);
+    return Math.max(0, this.settings.eyesEvery * MINUTE - this.#screen);
   }
   get hereSince(): number | null {
     return this.#hereSince;
   }
 
-  /** He said he isn't working (or answered in some other way): leave him alone for a while. */
+  /** You said you aren't working (or answered in some other way): it leaves you alone for a while. */
   dontAskFor(minutes: number, now: number) {
     this.#untracked = 0;
     this.#dontAskBefore = Math.max(this.#dontAskBefore, now + minutes * MINUTE);
@@ -71,7 +71,7 @@ export class Alarms {
 
   tick({ now, idleSince, sessions }: Moment): Alarm[] {
     const alarms: Alarm[] = [];
-    const s = this.#settings;
+    const s = this.settings;
     const last = this.#last ?? now;
     const passed = Math.max(0, now - last); // the clock can be set back
     this.#last = now;
@@ -90,7 +90,7 @@ export class Alarms {
         alarms.push({ kind: "was here", from: this.#hereSince, to: Math.max(this.#hereSince, idleSince) });
         this.#hereSince = null;
       }
-      this.#screen = this.#untracked = 0; // away from the screen: his eyes have rested
+      this.#screen = this.#untracked = 0; // away from the screen: your eyes have rested
     } else {
       this.#hereSince ??= now;
       if (passed <= SLEPT) this.#screen += passed;
@@ -99,7 +99,7 @@ export class Alarms {
     const { running, paused } = openNow(sessions);
     const quiet = now < this.quietUntil;
 
-    // The 20 seconds of an eye alarm are over: did he stop typing?
+    // The 20 seconds of an eye alarm are over: did the keyboard go still?
     if (this.#lookingAway !== null && now - this.#lookingAway >= s.eyesFor * 1000) {
       const rested = idleSince !== null && idleSince <= this.#lookingAway + GRACE;
       alarms.push({ kind: "look back", rested });
@@ -107,19 +107,19 @@ export class Alarms {
       this.#screen = 0;
     }
 
-    // The 55 minutes are over. This also tells him to look away, so the eye count starts again.
+    // The 55 minutes are over. This asks you to look away too, so it counts as an eye alarm:
+    // the "look back" sound follows, and the 20 minutes start again.
     for (const session of sessions) {
       if (session.how !== "goal" || this.#announced.has(session.id)) continue;
       this.#announced.add(session.id);
       if (now - session.ended! > s.breakFor * MINUTE) continue; // long over: the computer was off
       this.#breaks.set(session.id, session);
-      this.#screen = 0;
-      if (this.#lookingAway !== null) {
-        alarms.push({ kind: "look back", rested: false });
-        this.#lookingAway = null;
-      }
       // On another computer that nobody is using, it would only make noise.
-      if (!quiet && (!away || session.device === this.#device)) alarms.push({ kind: "hour done", session });
+      if (quiet || (away && session.device !== this.#device)) continue;
+      if (this.#lookingAway !== null) alarms.push({ kind: "look back", rested: false });
+      this.#screen = 0;
+      this.#lookingAway = now;
+      alarms.push({ kind: "hour done", session });
     }
     // "5 more minutes" opens an hour again; it can end again later.
     for (const session of sessions) {
@@ -127,7 +127,7 @@ export class Alarms {
     }
 
     for (const [id, session] of this.#breaks) {
-      if (running) { this.#breaks.delete(id); continue; } // he's already on to something else
+      if (running) { this.#breaks.delete(id); continue; } // already on to something else
       if (now - session.ended! < s.breakFor * MINUTE) continue;
       this.#breaks.delete(id);
       if (!quiet && !away) {
@@ -147,7 +147,7 @@ export class Alarms {
       }
     }
 
-    // At the computer for 10 minutes with no timer: is he working?
+    // At the computer for 10 minutes with no timer: are you working?
     if (running || this.#breaks.size > 0) {
       this.#untracked = 0;
       if (running) this.#dontAskBefore = 0;
@@ -159,7 +159,7 @@ export class Alarms {
       }
     }
 
-    // A free timer has been running for a day. Asked only when he's here to answer.
+    // A free timer has been running for a day. Asked only when you're here to answer.
     if (running?.mode === "free" && !away && !quiet) {
       const stretch = now - running.spans.at(-1)!.from;
       const asked = this.#askedForgot.get(running.id) ?? -Infinity;
