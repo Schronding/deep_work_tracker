@@ -37,7 +37,8 @@ For the user and the local model. **The first version is finished**: the app, th
 - **Whether you'll use it.** `docs/stack.md` has a rule for that, after two weeks.
 - No study supports 9, 4 and 3, or 55/5 over other rhythms. They're sensible starts, and `settings.md` changes them.
 
-## Questions for the user
+## What the user answered
 
-1. Is the phone an iPhone or an Android? The page for it comes next, and it decides the details.
-2. Can `old/`, the first attempt, be deleted? It stays in git's history.
+- The phone is an iPhone: `docs/plan.md` says what that changes.
+- `old/`, the first attempt, is deleted. It's still in git's history.
+- It works, but the look falls short of what they expected. They're trying it, and will say what to change.
