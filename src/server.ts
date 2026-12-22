@@ -41,7 +41,8 @@ export async function serve(tracker: Tracker, house: House) {
     hostname: "127.0.0.1",
     port: house.port,
     async fetch(request, server) {
-      const reason = refuse({ method: request.method, headers: request.headers, port: server.requestIP(request)?.port ?? 0 }, house);
+      const { address = "", port = 0 } = server.requestIP(request) ?? {};
+      const reason = refuse({ method: request.method, headers: request.headers, address, port }, house);
       if (reason) return json({ problem: `Not allowed: ${reason}.` }, 403);
       const url = new URL(request.url);
       const month = url.searchParams.get("m") ?? "";

@@ -10,7 +10,7 @@ import { Board, same, UNDO } from "./cards";
 import { Refused, type Command } from "./commands";
 import { addMonths, dayOf, monthOf } from "./days";
 import type { Answer, Desktop, Message, Shown } from "./desktop";
-import { oneLine, zoneAt } from "./formats";
+import { oneLine, wallClock, zoneAt } from "./formats";
 import { monthOfNumbers, type Month } from "./month";
 import type { Presence } from "./presence";
 import type { Problem, Store } from "./store";
@@ -75,6 +75,8 @@ export class Tracker {
   #sessions: Session[] = [];
   #openSince = 0;
   #refreshed = 0;
+  #noted = 0;
+  #version = -1;
   #picture = "";
   #looks = 0;
   #shown = new Map<string, Shown>();
@@ -83,7 +85,7 @@ export class Tracker {
   #stopWatching: () => void;
 
   constructor(readonly store: Store, private desktop: Desktop, private clock: () => number = Date.now) {
-    this.#alarms = new Alarms(store.device, store.settings);
+    this.#alarms = new Alarms(store.device, store.settings, store.lastRun);
     this.#stopWatching = desktop.watchPresence((presence) => (this.#presence = { ...presence }));
     this.#readAgain();
   }
@@ -95,8 +97,14 @@ export class Tracker {
     // You may have changed a file by hand, or the other computer's log arrived.
     if (Math.abs(now - this.#refreshed) >= 2000) {
       this.#refreshed = now;
-      if (this.store.refresh()) this.#readAgain();
+      this.#lookForChanges();
     }
+    if (Math.abs(now - this.#noted) >= 30_000) {
+      this.#noted = now;
+      this.store.lastRun = now;
+    }
+    // If the clock was set back, "still since" can't stay in the future.
+    if ((this.#presence.idleSince ?? 0) > now) this.#presence.idleSince = now;
     this.#sessions = this.#recent(now);
     for (const alarm of this.#alarms.tick({ now, ...this.#presence, sessions: this.#sessions })) this.#ring(alarm, now);
     const picture = this.#pictureOf(now);
@@ -106,6 +114,7 @@ export class Tracker {
   /** Before the tracker ends: writes down the time at the computer it was still counting. */
   finish() {
     for (const alarm of this.#alarms.finish()) this.#ring(alarm, this.clock());
+    this.store.lastRun = this.clock();
     this.#hide(...this.#shown.keys());
     this.#stopWatching();
   }
@@ -116,9 +125,15 @@ export class Tracker {
     return () => this.#listeners.delete(listener);
   }
 
+  #lookForChanges() {
+    this.store.refresh();
+    if (this.store.version !== this.#version) this.#readAgain();
+  }
+
   /** The files changed: work out the board and the open sessions again. */
   #readAgain() {
     const now = this.clock();
+    this.#version = this.store.version;
     this.#alarms.settings = this.store.settings;
     this.#board = new Board(this.store.events);
     this.#sessions = this.#board.named(sessionsFrom(this.store.since(now - 40 * DAY), now));
@@ -157,7 +172,7 @@ export class Tracker {
 
   /** Does it, or throws Refused with the reason. Returns what's worth telling you. */
   do(command: Command): string {
-    if (this.store.refresh()) this.#readAgain();
+    this.#lookForChanges();
     const now = this.clock();
     this.#sessions = this.#recent(now);
     const said = this.#carryOut(command, now);
@@ -336,13 +351,12 @@ export class Tracker {
       this.#event({ kind: "start", session, mode: "free", depth, ...this.#tags({ project, detail }), card: "", goal: 0 }, from),
       this.#event({ kind: "stop", session }, to),
     ];
-    // Try it first: nothing else may change because of it.
     const near = this.store.since(from - 40 * DAY);
+    const inTheWay = this.#board.named(sessionsFrom(near, now)).find((s) => s.spans.some((x) => x.from < to && (x.to ?? now) > from));
+    if (inTheWay) throw new Refused(`That time already has something: ${nameOf(inTheWay)}, from ${wallClock(inTheWay.started, inTheWay.zone).slice(11, 16)}.`);
+    // Try it first: nothing else may change because of it.
     const others = (list: Event[]) => JSON.stringify(sessionsFrom(list, now).filter((s) => s.id !== session).map((s) => [s.id, s.spans, s.ended]));
-    if (others(near) !== others([...near, ...events])) {
-      const inTheWay = sessionsFrom(near, now).find((s) => s.spans.some((x) => x.from < to && (x.to ?? now) > from));
-      throw new Refused(inTheWay ? `That time already has something: ${nameOf(inTheWay)}.` : "A timer was open then. Stop it first.");
-    }
+    if (others(near) !== others([...near, ...events])) throw new Refused("A timer was open then. Stop it first.");
     this.store.record(...events);
     return "Added.";
   }
@@ -409,16 +423,17 @@ export class Tracker {
         break;
       }
       case "slept": {
-        // The lid was closed during an hour started here: that time wasn't work, unless you say so.
-        const { running } = openNow(this.#board.named(sessionsFrom(this.store.since(this.#openSince), alarm.from)));
+        // The lid was closed, or the computer switched off, during an hour started here. That time
+        // wasn't work, unless you say so. (A free timer goes on: you don't cook at the computer.)
+        const { running } = openNow(this.#board.named(sessionsFrom(this.store.since(alarm.from - 3 * DAY), alarm.from)));
         if (running?.mode !== "hour" || running.device !== this.store.device) break;
         this.#record({ kind: "pause", session: running.id }, alarm.from);
         this.#readAgain();
         this.#show("slept", {
-          icon: "clock", alarm: true, title: `Paused: ${nameOf(running)}`, body: `The computer slept for ${duration(alarm.to - alarm.from)}, so the timer stopped when it did.`,
+          icon: "clock", alarm: true, title: `Paused: ${nameOf(running)}`, body: `The computer was asleep or off for ${duration(alarm.to - alarm.from)}, so the timer stopped then.`,
           buttons: { resume: "Resume", count: "I was working: count it" },
         }, ({ button }) => {
-          if (button === "resume") return this.do({ do: "resume", session: running.id });
+          if (button === "resume") return this.#pickUp(running);
           // Resuming at the very moment it was paused is the same as never having paused.
           if (button === "count") this.#record({ kind: "resume", session: running.id }, alarm.from);
           this.#readAgain();
@@ -436,11 +451,18 @@ export class Tracker {
   /** What the buttons of "Another hour?" and "Are you working?" do. */
   #next(last: Session | null, paused: Session | null) {
     return ({ button }: { button?: string }) => {
-      if (button === "resume" && paused) this.do({ do: "resume", session: paused.id });
-      if (button === "again" && last) this.do({ do: "start", mode: "hour", depth: last.depth, project: last.project, detail: last.detail, card: last.card });
+      if (button === "resume" && paused) this.#pickUp(paused);
+      if (button === "again" && last) this.#again(last);
       if (button === "other") this.desktop.open("start");
       if (button === "no") this.do({ do: "not working" });
     };
+  }
+
+  #again = ({ depth, project, detail, card }: Session) => this.do({ do: "start", mode: "hour", depth, project, detail, card });
+
+  /** Goes on with it. After three hours a pause is over, so then it's a new hour on the same thing. */
+  #pickUp(paused: Session) {
+    return this.#find(paused.id).ended === null ? this.do({ do: "resume", session: paused.id }) : this.#again(paused);
   }
 
   /** Shows a notification in the place of the last one of its kind, and does what its answer asks. */

@@ -53,7 +53,6 @@ async function run() {
   };
   everyMinute();
   setInterval(() => void safely("tick", () => tracker.tick()), 1000);
-  setInterval(() => void safely("incoming", () => takeIn(config.folder, config.device)), 5000);
   setInterval(everyMinute, 60_000);
 
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
@@ -83,6 +82,7 @@ try {
       await sync(config.folder, config.device, config.peer);
       console.log("Both computers have everything.");
       break;
+    case "take-in": takeIn(config.folder, config.device); break; // the other computer asks for this, after it sent something
     case "restart": await Bun.spawn(["systemctl", "--user", "restart", "deepwork"]).exited; break;
     case "install": await install(config); break;
     case "uninstall": await uninstall(); break;

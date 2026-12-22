@@ -88,6 +88,19 @@ describe("the eye alarm", () => {
   });
 });
 
+test("the clock set back by hours, even in the middle of an alarm: the eye alarm goes on", () => {
+  const alarms = new Alarms("desktop", DEFAULTS);
+  alarms.dontAskFor(999, T0);
+  const rang: string[] = [];
+  let clock = T0;
+  for (let s = 0; s <= 45 * 60; s++) {
+    if (s === 20 * 60 + 5) clock -= 6 * 60 * MINUTE; // the first alarm is on the screen
+    for (const alarm of alarms.tick({ now: clock, idleSince: null, sessions: [] })) rang.push(`${Math.round(s / 6) / 10} ${alarm.kind}`);
+    clock += 1000;
+  }
+  expect(rang).toEqual(["20 look away", "20.4 look back", "40.4 look away", "40.7 look back"]);
+});
+
 describe("the hour", () => {
   test("a whole one: eyes at 20 and 40, done at 55, break over at 60, and nothing else", () => {
     const rang = play({ minutes: 61, events: [start(0, "a")] });

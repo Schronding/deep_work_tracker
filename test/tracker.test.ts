@@ -1,6 +1,6 @@
 // The whole program without a browser: commands in, files and notifications out, with a pretend clock.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backUp } from "../src/backup";
@@ -17,8 +17,7 @@ const made: string[] = [];
 const temporary = () => { const dir = mkdtempSync(join(tmpdir(), "deepwork-test-")); made.push(dir); return dir; };
 afterEach(() => { for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-function setUp(folder = join(temporary(), "data"), device = "desktop") {
-  let now = Date.parse("2027-01-11T09:00:00");
+function setUp(folder = join(temporary(), "data"), device = "desktop", now = Date.parse("2027-01-11T09:00:00")) {
   const shown: (Message & { closed: boolean; press: (a: Answer) => Promise<void> })[] = [];
   const heard: string[] = [];
   let presence: (p: Presence) => void = () => {};
@@ -89,6 +88,50 @@ describe("a working hour", () => {
     }
   });
 
+  test("the lid closed just before the end: it's paused, and nothing says that it's done", () => {
+    const t = setUp();
+    t.tracker.tick();
+    t.go({ do: "start", detail: "x" });
+    t.wait(53); t.sleep(4); t.wait(0.5);
+    expect(t.heard).not.toContain("hour-done");
+    expect(t.last().title).toBe("Paused: x");
+    expect(t.tracker.state().paused[0]!.worked).toBe(53 * MINUTE);
+  });
+
+  test("asleep all night: Resume starts a new hour on the same thing", async () => {
+    const t = setUp();
+    t.tracker.tick();
+    t.go({ do: "start", depth: "deep", project: "Thesis", detail: "x" });
+    t.wait(10); t.sleep(9 * 60);
+    await t.last().press({ button: "resume" });
+    expect(t.tracker.state().running).toMatchObject({ project: "Thesis", detail: "x", depth: "deep", worked: 0 });
+  });
+
+  test("switched off during an hour, by the menu or by a power cut: the time off doesn't count, days later either", () => {
+    for (const [cut, days] of [[false, 0.5], [true, 0.5], [true, 10]] as const) {
+      const t = setUp();
+      t.wait(1);
+      t.go({ do: "start", detail: "x" });
+      t.wait(10);
+      if (!cut) t.tracker.finish();
+      const later = setUp(t.store.folder, "desktop", t.now() + days * 24 * 60 * MINUTE);
+      later.wait(0.1);
+      expect(later.last().title).toBe("Paused: x");
+      const worked = later.tracker.month("2027-01").shallow / MINUTE;
+      expect(worked).toBeGreaterThan(9.4); // a power cut can cost the last half minute
+      expect(worked).toBeLessThanOrEqual(10);
+    }
+  });
+
+  test("restarting the tracker during an hour changes nothing", () => {
+    const t = setUp();
+    t.go({ do: "start", detail: "x" }); t.wait(10); t.tracker.finish();
+    const again = setUp(t.store.folder, "desktop", t.now() + 3000);
+    again.wait(5);
+    expect(again.tracker.state().running!.worked).toBe(15 * MINUTE + 3000);
+    expect(again.shown).toEqual([]);
+  });
+
   test("a day-long free timer is asked about, and can be stopped in the past", async () => {
     const t = setUp();
     t.go({ do: "start", mode: "free", detail: "cooking" });
@@ -108,6 +151,7 @@ describe("a working hour", () => {
     t.go({ do: "add time", detail: "paper", depth: "deep", from, to: from + 40 * MINUTE });
     expect(t.tracker.state().day.map((s) => [s.detail, s.worked / MINUTE])).toEqual([["x", 30], ["paper", 40]]);
     expect(() => t.go({ do: "add time", from: from + 1000, to: from + MINUTE })).toThrow("paper");
+    expect(() => t.go({ do: "add time", from: from - 50 * MINUTE, to: from })).toThrow("already has something: x"); // in the middle
     expect(() => t.go({ do: "add time", from, to: from - 1 })).toThrow(Refused);
   });
 });
@@ -216,20 +260,101 @@ describe("files", () => {
     expect(new Store(back, "desktop").events).toEqual(t.store.events);
   });
 
-  test.skipIf(!Bun.which("rsync"))("two computers with rsync: everything arrives, and an old copy can't replace a newer one", async () => {
+});
+
+describe.skipIf(!Bun.which("rsync"))("two computers with rsync", () => {
+  const JANUARY = (device: string) => `log/${device}/2027-01.md`;
+  const two = () => {
     const [d, l] = [setUp(), setUp(undefined, "laptop")];
+    const meet = async (laptop = l) => { await sync(laptop.store.folder, "laptop", d.store.folder, () => takeIn(d.store.folder, "desktop")); d.store.refresh(); laptop.store.refresh(); };
+    const titles = (t: typeof d) => { t.sleep(1); return t.tracker.cards().map((c) => c.title).sort(); };
+    return { d, l, meet, titles };
+  };
+  const read = (t: { store: Store }, name: string) => readFileSync(join(t.store.folder, name), "utf8");
+  const write = (t: { store: Store }, name: string, text: string, time: number) => { mkdirSync(join(t.store.folder, "reviews"), { recursive: true }); writeFileSync(join(t.store.folder, name), text); utimesSync(join(t.store.folder, name), time, time); };
+
+  test("everything arrives on both, and meeting again changes nothing", async () => {
+    const { d, l, meet, titles } = two();
     d.go({ do: "card", title: "from the desktop" }); l.go({ do: "card", title: "from the laptop" });
-    writeFileSync(join(l.store.folder, "settings.md"), "work_minutes: 50\n");
-    const meet = () => sync(l.store.folder, "laptop", d.store.folder);
     await meet();
-    expect(takeIn(d.store.folder, "desktop")).toEqual(["log/laptop/2027-01.md"]);
-    const titles = () => [d, l].map((t) => { t.sleep(1); return t.tracker.cards().map((c) => c.title).sort(); });
     const both = ["from the desktop", "from the laptop"];
-    expect(titles()).toEqual([both, both]);
-    expect(d.store.settings.workFor).toBe(50);
-    // The desktop goes back to an old backup: the laptop keeps what it had.
-    writeFileSync(join(d.store.folder, "log/desktop/2027-01.md"), readFileSync(join(l.store.folder, "log/desktop/2027-01.md"), "utf8").slice(0, 60));
-    await meet();
-    expect(titles()[1]).toEqual(both);
+    expect([titles(d), titles(l)]).toEqual([both, both]);
+    const before = [d, l].map((t) => [read(t, JANUARY("desktop")), read(t, JANUARY("laptop"))]);
+    await meet(); await meet();
+    expect([d, l].map((t) => [read(t, JANUARY("desktop")), read(t, JANUARY("laptop"))])).toEqual(before);
+    expect(before[0]).toEqual(before[1]!);
+  });
+
+  test("a log that arrives while the tracker writes a line of its own is seen too", async () => {
+    const { d, l } = two();
+    l.go({ do: "card", title: "from the laptop" });
+    d.wait(1);
+    await sync(l.store.folder, "laptop", d.store.folder, () => takeIn(d.store.folder, "desktop"));
+    d.store.record({ at: d.now(), zone: 0, device: "desktop", kind: "eyes", rested: true }); // reads everything again, as any line does
+    d.wait(0.1);
+    expect(d.tracker.cards().map((c) => c.title)).toEqual(["from the laptop"]);
+  });
+
+  test("a computer set up again gets its own past back, and doesn't erase it on the other", async () => {
+    const { d, l, meet, titles } = two();
+    l.go({ do: "card", title: "before" }); await meet();
+    const fresh = setUp(undefined, "laptop", l.now() + 60 * MINUTE); // a new disk, the same name, and already in use
+    fresh.go({ do: "card", title: "after" });
+    await meet(fresh);
+    expect([titles(d), titles(fresh)]).toEqual([["after", "before"], ["after", "before"]]);
+    await meet(fresh);
+    expect(read(d, JANUARY("laptop"))).toBe(read(fresh, JANUARY("laptop")));
+  });
+
+  test("either computer goes back to an old backup and works on: no line is lost", async () => {
+    for (const who of ["d", "l"] as const) {
+      const all = two();
+      const t = all[who];
+      t.go({ do: "card", title: "one" });
+      const old = read(t, JANUARY(t.store.device));
+      t.wait(1); t.go({ do: "card", title: "two" }); await all.meet();
+      writeFileSync(join(t.store.folder, JANUARY(t.store.device)), old); t.wait(1);
+      t.go({ do: "card", title: "three" }); await all.meet();
+      expect([all.titles(all.d), all.titles(all.l)]).toEqual([["one", "three", "two"], ["one", "three", "two"]]);
+    }
+  });
+
+  test("a line corrected by hand stays corrected", async () => {
+    const { d, l, meet } = two();
+    l.go({ do: "start", detail: "wrnog" }); await meet();
+    writeFileSync(join(l.store.folder, JANUARY("laptop")), read(l, JANUARY("laptop")).replace("wrnog", "right")); l.store.refresh();
+    await meet(); await meet();
+    for (const t of [d, l]) expect(t.store.events.map((e) => "detail" in e && e.detail)).toEqual(["right"]);
+  });
+
+  test("settings: the change counts, not the untouched file of a new computer, and the last change wins", async () => {
+    const { d, l, meet } = two();
+    write(d, "settings.md", "work_minutes: 50", 1_800_000_000); await meet();
+    expect([d.store.settings.workFor, l.store.settings.workFor]).toEqual([50, 50]);
+    write(l, "settings.md", "work_minutes: 45", 1_800_000_100); await meet();
+    expect([d.store.settings.workFor, l.store.settings.workFor]).toEqual([45, 45]);
+    write(d, "settings.md", "work_minutes: 40", 1_800_000_200); write(l, "settings.md", "work_minutes: 35", 1_800_000_300); await meet(); await meet();
+    expect([d.store.settings.workFor, l.store.settings.workFor]).toEqual([35, 35]);
+  });
+
+  test("a review written on both while apart keeps both texts; continued on one, it isn't doubled", async () => {
+    const { d, l, meet } = two();
+    const name = "reviews/2027-01.md";
+    write(d, name, "first", 1_800_000_000); await meet();
+    write(l, name, "first, continued", 1_800_000_100); await meet();
+    write(d, name, "first, continued, and finished", 1_800_000_200); await meet();
+    expect([read(d, name), read(l, name)]).toEqual(["first, continued, and finished", "first, continued, and finished"]);
+    write(d, name, "written at the desk", 1_800_000_300); write(l, name, "written on the train", 1_800_000_400); await meet(); await meet();
+    expect(read(d, name)).toBe(read(l, name));
+    expect(read(d, name)).toContain("written at the desk"); expect(read(d, name)).toContain("written on the train");
+  });
+
+  test("the other computer can't take it in now: what you wrote here stays", async () => {
+    const { d, l } = two();
+    write(l, "reviews/2027-01.md", "mine", 1_800_000_000);
+    // As if the copy arrived and nothing on the other side read it.
+    await expect(sync(l.store.folder, "laptop", d.store.folder, () => { throw new Error("off"); })).rejects.toThrow("off");
+    await sync(l.store.folder, "laptop", d.store.folder, () => takeIn(d.store.folder, "desktop"));
+    expect([read(d, "reviews/2027-01.md"), read(l, "reviews/2027-01.md")]).toEqual(["mine", "mine"]);
   });
 });

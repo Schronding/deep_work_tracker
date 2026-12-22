@@ -12,7 +12,7 @@ const list = `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when
    3: 0100007F:C352 0100007F:1590 01 00000000:00000000 00:00000000 00000000     0        0 4 1`;
 
 const visit = (port: number, headers: Record<string, string> = {}, method = "GET") =>
-  refuse({ method, port, headers: new Headers({ host: "127.0.0.1:5520", ...headers }) }, house, list);
+  refuse({ method, address: "127.0.0.1", port, headers: new Headers({ host: "127.0.0.1:5520", ...headers }) }, house, list);
 const json = { "content-type": "application/json" };
 
 describe("which account", () => {
@@ -21,6 +21,13 @@ describe("which account", () => {
     expect(visit(50001)).toBe("another account"); // and not fooled by our own side of its connection
     expect(visit(50002)).toBe("another account"); // root, without coming from the phone
     expect(visit(50003)).toBe("another account"); // not in the kernel's list at all
+  });
+  test("another account can't hide behind your port number by coming from 127.0.0.2", () => {
+    // Yours is first in the list: 127.0.0.1:50000. Theirs is 127.0.0.2:50000, open at the same time.
+    const both = `${list}\n   9: 0200007F:C350 0100007F:1590 01 00000000:00000000 00:00000000 00000000  1100        0 9 1`;
+    const from = (address: string) => refuse({ method: "GET", address, port: 50000, headers: new Headers({ host: "127.0.0.1:5520" }) }, house, both);
+    expect([from("127.0.0.1"), from("127.0.0.2")]).toEqual([null, "another address"]);
+    expect(ownerOf(50000, 5520, both.split("\n").reverse().join("\n"))).toBe(1000); // whichever comes first
   });
   test("the real kernel list is read the same way", async () => {
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (req, s) => new Response(String(ownerOf(s.requestIP(req)!.port, s.port!))) });
@@ -57,6 +64,6 @@ describe("the phone", () => {
     expect(visit(50002, { ...phone, "tailscale-user-login": "guest@example.com" })).toBe("another login");
     expect(visit(50002, { host: phone.host })).toBe("another login");
     expect(visit(50001, phone)).toBe("another account"); // an account here pretending to be Tailscale
-    expect(refuse({ method: "GET", port: 50002, headers: new Headers(phone) }, { port: 5520, uid: 1000 }, list)).toBe("unknown host"); // phone not set up
+    expect(refuse({ method: "GET", address: "127.0.0.1", port: 50002, headers: new Headers(phone) }, { port: 5520, uid: 1000 }, list)).toBe("unknown host"); // phone not set up
   });
 });

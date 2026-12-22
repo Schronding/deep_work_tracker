@@ -7,7 +7,7 @@
 //   reviews/                    your words at the end of each month
 //
 // Why it can be copied between computers without losing anything: a log has one writer, and it
-// only gets longer. Two computers never change the same log, so there's nothing to merge.
+// only gets longer. Two computers never write in the same log (sync.ts).
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, utimesSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { addMonths } from "./days";
@@ -30,7 +30,7 @@ const README = `# Your work data
 Written by the Deep Work tracker. It's all plain text, so you can read it without the tracker.
 
 - \`settings.md\`: how long an hour is, how often the eye alarm rings, how many cards fit. Change it here.
-- \`log/\`: everything that happened, one line each, in a folder per device. This is the original: the board and the months are worked out from it. The tracker corrects something by adding a line. You can correct a line by hand too: in the log of the computer you're at, never in another's.
+- \`log/\`: everything that happened, one line each, in a folder per device. This is the original: the board and the months are worked out from it. The tracker corrects something by adding a line, and that's the best way: click a session on its page. If you change a line here by hand, do it in the log of the computer you're at, and don't delete any: the other computer would bring it back.
 - \`board.md\` and \`reports/\`: the board and each month, to read. The tracker writes over them.
 - \`reviews/\`: your answers at the end of each month. Yours to edit.
 `;
@@ -46,11 +46,23 @@ export function writeWhole(path: string, text: string) {
   renameSync(temporary, path);
 }
 
+/** Adds text at the end of a file, starting on a line of its own, and makes sure it's on the disk. */
+export function append(path: string, text: string) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const before = existsSync(path) ? readFileSync(path, "utf8") : "";
+  const file = openSync(path, "a", 0o600);
+  writeSync(file, (before === "" || before.endsWith("\n") ? "" : "\n") + text);
+  fsyncSync(file);
+  closeSync(file);
+}
+
 /** "2026-12" from "log/desktop/2026-12.md" */
 const monthIn = (path: string) => path.slice(-10, -3);
 
 export class Store {
   settings: Settings = DEFAULTS;
+  /** Goes up each time something was read again, so whoever uses the events knows theirs are old. */
+  version = 0;
   #files = new Map<string, { stamp: string; events: Event[]; problems: Problem[] }>();
   #all: Event[] | null = null;
 
@@ -81,6 +93,17 @@ export class Store {
     return [...this.#files].flatMap(([path, f]) => (path.startsWith("log/") && monthIn(path) >= oldest ? f.events.filter((e) => e.at >= ms) : []));
   }
 
+  /** When the tracker last ran on this computer. It's the date of an empty file, so a power cut can't garble it. */
+  get lastRun(): number | null {
+    const path = join(this.folder, ".last-run");
+    return existsSync(path) ? statSync(path).mtimeMs : null;
+  }
+  set lastRun(now: number) {
+    const path = join(this.folder, ".last-run");
+    if (!existsSync(path)) writeWhole(path, "");
+    utimesSync(path, now / 1000, now / 1000);
+  }
+
   /** Reads the files that changed since last time. True if anything did. */
   refresh(): boolean {
     const paths = ["settings.md", ...new Bun.Glob("log/*/[0-9][0-9][0-9][0-9]-[0-9][0-9].md").scanSync({ cwd: this.folder })];
@@ -102,7 +125,10 @@ export class Store {
       this.#files.delete(path);
       changed = true;
     }
-    if (changed) this.#all = null;
+    if (changed) {
+      this.#all = null;
+      this.version++;
+    }
     return changed;
   }
 
@@ -117,20 +143,14 @@ export class Store {
     const byMonth = Map.groupBy(events, (e) => wallClock(e.at, e.zone).slice(0, 7));
     for (const [month, some] of byMonth) {
       const path = join(this.folder, "log", this.device, `${month}.md`);
-      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       const before = existsSync(path) ? readFileSync(path, "utf8") : "";
-      let text = before || `# ${this.device}, ${month}\n\nOne line for each thing that happened, added by the tracker on ${this.device}. Format ${FORMAT}.\n`;
-      // A power cut can leave half a line. Start on a new one, so it can't spoil this one.
-      if (!text.endsWith("\n")) text += "\n";
+      let text = before ? "" : `# ${this.device}, ${month}\n\nOne line for each thing that happened, added by the tracker on ${this.device}. Format ${FORMAT}.\n`;
       for (const event of some) {
         const heading = `## ${longDay(wallClock(event.at, event.zone).slice(0, 10))}`;
-        if (!text.includes(heading)) text += `\n${heading}\n\n`;
+        if (!(before + text).includes(heading)) text += `\n${heading}\n\n`;
         text += `${writeEvent(event)}\n`;
       }
-      const file = openSync(path, "a", 0o600);
-      writeSync(file, text.slice(before.length));
-      fsyncSync(file);
-      closeSync(file);
+      append(path, text); // on a new line, even if a power cut left half of one
     }
     this.refresh();
   }

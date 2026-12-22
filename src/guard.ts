@@ -12,7 +12,8 @@ import { readFileSync } from "node:fs";
 export interface Visitor {
   method: string;
   headers: Headers;
-  /** The port at the other end of the connection. */
+  /** The other end of the connection. */
+  address: string;
   port: number;
 }
 
@@ -24,13 +25,14 @@ export interface House {
   phoneLogin?: string;
 }
 
-/** The account that opened the connection from `clientPort` to our port, from the kernel's list. */
+/** The account that opened the connection from 127.0.0.1:`clientPort` to our port, from the kernel's list. */
 export function ownerOf(clientPort: number, ourPort: number, list = kernelList()): number | null {
-  const hex = (port: number) => ":" + port.toString(16).toUpperCase().padStart(4, "0");
+  // The address too: 127.0.0.2 can use the same port number at the same time, for another account.
+  const hex = (port: number) => "0100007F:" + port.toString(16).toUpperCase().padStart(4, "0");
   for (const line of list.split("\n")) {
     // "  0: 0100007F:DDB8 0100007F:1590 01 00000000:00000000 00:00000000 00000000  1000 ..."
     const columns = line.trim().split(/\s+/);
-    if (columns[1]?.endsWith(hex(clientPort)) && columns[2]?.endsWith(hex(ourPort))) return Number(columns[7]);
+    if (columns[1] === hex(clientPort) && columns[2] === hex(ourPort)) return Number(columns[7]);
   }
   return null;
 }
@@ -59,6 +61,7 @@ export function refuse(visitor: Visitor, house: House, list?: string): string | 
   // A form on another page can send text, but not JSON, without the browser asking us first.
   if (visitor.method !== "GET" && !visitor.headers.get("content-type")?.startsWith("application/json")) return "not JSON";
 
+  if (visitor.address !== "127.0.0.1") return "another address";
   const owner = ownerOf(visitor.port, house.port, list);
   if (viaPhone) {
     if (owner !== 0) return "another account";

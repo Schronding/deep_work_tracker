@@ -54,9 +54,11 @@ export class Alarms {
   #announced = new Set<string>();
   #breaks = new Map<string, Session>(); // hours that ended, whose break isn't over yet
 
-  constructor(device: string, settings: Settings) {
+  /** `last` is when the tracker last ran: a night with the computer switched off counts as sleep. */
+  constructor(device: string, settings: Settings, last: number | null = null) {
     this.#device = device;
     this.settings = settings;
+    this.#last = last;
   }
 
   /** Time until the next eye alarm, for the page. */
@@ -77,8 +79,9 @@ export class Alarms {
     const alarms: Alarm[] = [];
     const s = this.settings;
     const last = this.#last ?? now;
-    const passed = Math.max(0, now - last); // the clock can be set back
+    const passed = Math.max(0, now - last);
     this.#last = now;
+    if (now < last) this.#clockSetBack(last - now);
 
     if (passed > SLEPT) {
       if (this.#hereSince !== null) alarms.push({ kind: "was here", from: this.#hereSince, to: last });
@@ -86,6 +89,9 @@ export class Alarms {
       this.#hereSince = null;
       this.#screen = this.#untracked = 0;
       this.#lookingAway = null;
+      // The tracker will pause an hour that was running. So look at the timers in the next tick,
+      // not in this one, where they still seem to have run all night.
+      return alarms;
     }
 
     const away = idleSince !== null && now - idleSince >= (watching ? LONG_FILM : s.awayAfter * MINUTE);
@@ -173,6 +179,14 @@ export class Alarms {
       }
     }
     return alarms;
+  }
+
+  /** The clock was corrected. Every moment remembered here moves with it, or an alarm would wait for hours. */
+  #clockSetBack(by: number) {
+    if (this.#hereSince !== null) this.#hereSince -= by;
+    if (this.#lookingAway !== null) this.#lookingAway -= by;
+    this.#dontAskBefore -= by;
+    this.quietUntil -= by;
   }
 
   /** The tracker is stopping: the stretch at the computer that hasn't been written yet. */
