@@ -12,10 +12,11 @@ import { addMonths, dayOf, monthOf } from "./days";
 import type { Answer, Desktop, Message, Shown } from "./desktop";
 import { oneLine, zoneAt } from "./formats";
 import { monthOfNumbers, type Month } from "./month";
+import type { Presence } from "./presence";
 import type { Problem, Store } from "./store";
 import type { Settings } from "./settings";
 import { MINUTE, openNow, sessionsFrom, worked } from "./timeline";
-import type { Card, Depth, Event, Happening, Project, Session, Tag } from "./types";
+import type { Card, Depth, Event, Happening, Project, Session } from "./types";
 
 /** A session with its time added up, ready to show. */
 export interface Shift extends Session {
@@ -69,7 +70,7 @@ export const nameOf = (s: { project: string; detail: string }) => [s.project, s.
 
 export class Tracker {
   #alarms: Alarms;
-  #idleSince: number | null = null;
+  #presence: Presence = { idleSince: null, watching: false };
   #board = new Board([]);
   #sessions: Session[] = [];
   #openSince = 0;
@@ -83,7 +84,7 @@ export class Tracker {
 
   constructor(readonly store: Store, private desktop: Desktop, private clock: () => number = Date.now) {
     this.#alarms = new Alarms(store.device, store.settings);
-    this.#stopWatching = desktop.watchPresence((idleSince) => (this.#idleSince = idleSince));
+    this.#stopWatching = desktop.watchPresence((presence) => (this.#presence = { ...presence }));
     this.#readAgain();
   }
 
@@ -97,7 +98,7 @@ export class Tracker {
       if (this.store.refresh()) this.#readAgain();
     }
     this.#sessions = this.#recent(now);
-    for (const alarm of this.#alarms.tick({ now, idleSince: this.#idleSince, sessions: this.#sessions })) this.#ring(alarm, now);
+    for (const alarm of this.#alarms.tick({ now, ...this.#presence, sessions: this.#sessions })) this.#ring(alarm, now);
     const picture = this.#pictureOf(now);
     if (picture !== this.#picture) this.#tell(picture);
   }
@@ -192,11 +193,14 @@ export class Tracker {
         return `Resumed: ${nameOf(session)}`;
       }
       case "toggle": {
-        if (running) return this.#carryOut({ do: "pause" }, now);
         const last = [...paused].sort((a, b) => a.spans.at(-1)!.to! - b.spans.at(-1)!.to!).at(-1);
-        if (last) return this.#carryOut({ do: "resume", session: last.id }, now);
-        this.desktop.open("start");
-        return "Nothing to resume. What are you starting?";
+        if (!running && !last) {
+          this.desktop.open("start");
+          return "Nothing to resume. What are you starting?";
+        }
+        const said = this.#carryOut(running ? { do: "pause" } : { do: "resume", session: last!.id }, now);
+        this.desktop.say("clock", said); // the hotkey works from any window, so say it on the screen
+        return said;
       }
       case "stop": {
         const session = this.#find(command.session);
@@ -545,5 +549,3 @@ export function duration(ms: number): string {
   const [h, m] = [Math.floor(minutes / 60), minutes % 60];
   return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
 }
-
-export type { Tag };

@@ -16,6 +16,8 @@ export interface Moment {
   now: number;
   /** When the keyboard and mouse were last touched, if they're still. Null while they're in use. */
   idleSince: number | null;
+  /** Still, but watching something: a video holds the screen on. */
+  watching?: boolean;
   sessions: Session[];
 }
 
@@ -33,6 +35,8 @@ export type Alarm =
 const SLEPT = 60_000;
 /** Time to finish the word you were typing when the eye alarm rang. */
 const GRACE = 5_000;
+/** Still for this long, even with a video on, and nobody is watching it any more. */
+const LONG_FILM = 3 * 60 * MINUTE;
 /** An eye alarm this close to the end of the hour waits for it: one interruption, not two. */
 const NEAR_THE_END = 3 * MINUTE;
 
@@ -69,7 +73,7 @@ export class Alarms {
     this.#dontAskBefore = Math.max(this.#dontAskBefore, now + minutes * MINUTE);
   }
 
-  tick({ now, idleSince, sessions }: Moment): Alarm[] {
+  tick({ now, idleSince, watching = false, sessions }: Moment): Alarm[] {
     const alarms: Alarm[] = [];
     const s = this.settings;
     const last = this.#last ?? now;
@@ -84,7 +88,7 @@ export class Alarms {
       this.#lookingAway = null;
     }
 
-    const away = idleSince !== null && now - idleSince >= s.awayAfter * MINUTE;
+    const away = idleSince !== null && now - idleSince >= (watching ? LONG_FILM : s.awayAfter * MINUTE);
     if (away) {
       if (this.#hereSince !== null) {
         alarms.push({ kind: "was here", from: this.#hereSince, to: Math.max(this.#hereSince, idleSince) });
@@ -101,7 +105,7 @@ export class Alarms {
 
     // The 20 seconds of an eye alarm are over: did the keyboard go still?
     if (this.#lookingAway !== null && now - this.#lookingAway >= s.eyesFor * 1000) {
-      const rested = idleSince !== null && idleSince <= this.#lookingAway + GRACE;
+      const rested = idleSince !== null && !watching && idleSince <= this.#lookingAway + GRACE;
       alarms.push({ kind: "look back", rested });
       this.#lookingAway = null;
       this.#screen = 0;

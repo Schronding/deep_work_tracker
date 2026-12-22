@@ -6,7 +6,10 @@
 //   - Plasma never takes a critical notification away by itself. So we close it by its number.
 //   - The buttons vanish when the program that sent the notification ends. So `notify-send`
 //     stays running until the notification is answered or closed.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { HYPRIDLE_CONF, Watchers, type Presence } from "./presence";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -41,8 +44,8 @@ export interface Desktop {
   open(where: string): void;
   /** What's missing on this computer, in words for the page. */
   problems(): string[];
-  /** Calls back with how long nobody has touched the keyboard or mouse: 0 means active now. */
-  watchPresence(onChange: (idleSince: number | null) => void): () => void;
+  /** Calls back whenever someone comes to the computer or leaves it. */
+  watchPresence(onChange: (presence: Presence) => void): () => void;
 }
 
 export type Sound = "look-away" | "look-back" | "hour-done" | "ask";
@@ -138,40 +141,57 @@ function play(sound: Sound) {
   run(["pw-play", join(ROOT, "sounds", `${sound}.wav`)]);
 }
 
-/** Seconds without a key or the mouse before we call it "still". Short, to notice a 20-second rest. */
-export const STILL_SECONDS = 15;
+function say(icon: Message["icon"], words: string) {
+  run(["busctl", "--user", "call", "org.kde.plasmashell", "/org/kde/osdService", "org.kde.osdService", "showText", "ss", join(ROOT, "web/icons", `${icon}.svg`), words]);
+}
 
-/**
- * swayidle tells us when the keyboard and mouse go still, and when they move again. Plasma
- * counts a playing video as movement, which is right: he's looking at the screen.
- */
-function watchPresence(onChange: (idleSince: number | null) => void): () => void {
+/** Runs hypridle, and starts it again if it ends (the desktop restarted) or its watcher is stuck. */
+function watchPresence(onChange: (presence: Presence) => void): () => void {
+  const watchers = new Watchers();
+  const folder = mkdtempSync(join(tmpdir(), "deepwork-"));
+  const conf = join(folder, "hypridle.conf");
+  writeFileSync(conf, HYPRIDLE_CONF);
   let stopped = false;
   let child: ReturnType<typeof run> = null;
   const start = () => {
-    child = run(["swayidle", "-w", "timeout", String(STILL_SECONDS), "echo still", "resume", "echo moving"]);
-    if (!child) return;
+    if (stopped) return;
+    watchers.restarted();
+    onChange(watchers.now); // until it says otherwise, assume you're here
+    child = run(["hypridle", "-c", conf]);
+    if (!child) return void setTimeout(start, 60_000);
     void eachLine(child.stdout, (line) => {
-      if (line === "still") onChange(Date.now() - STILL_SECONDS * 1000);
-      if (line === "moving") onChange(null);
-    }).then(() => {
-      // It ends when the desktop restarts. Assume he's here, and try again shortly.
-      onChange(null);
-      if (!stopped) setTimeout(start, 5000);
-    });
+      const maybeStuck = watchers.hear(line, Date.now());
+      onChange(watchers.now);
+      if (maybeStuck) setTimeout(() => watchers.stuck && child?.kill(), 1000);
+    }).then(() => setTimeout(start, 2000));
   };
   start();
   return () => {
     stopped = true;
     child?.kill();
+    rmSync(folder, { recursive: true, force: true });
   };
 }
 
-export const plasma: Desktop = { notify, play, watchPresence };
+const NEEDED = {
+  "notify-send": "no alarm can be shown", busctl: "alarms can't be closed", hypridle: "it can't tell when you're away",
+  "pw-play": "alarms have no sound", "xdg-open": "notifications can't open this page",
+};
+
+/** The Plasma desktop. `page` is the address of the tracker's page. */
+export const plasma = (page: string): Desktop => ({
+  notify, say, play, watchPresence,
+  // Through systemd, because the tracker's own service can't see your home, and your browser needs it.
+  open: (where) => void run(["systemd-run", "--user", "--quiet", "--collect", "xdg-open", `${page}#${where}`]),
+  problems: () => Object.entries(NEEDED).filter(([name]) => !Bun.which(name)).map(([name, so]) => `${name} isn't installed, so ${so}.`),
+});
 
 /** For computers without a desktop, and for the tests: does nothing. */
 export const none: Desktop = {
   notify: () => ({ answer: Promise.resolve(null), close() {} }),
+  say() {},
   play() {},
+  open() {},
+  problems: () => [],
   watchPresence: () => () => {},
 };

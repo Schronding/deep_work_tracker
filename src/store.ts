@@ -8,7 +8,7 @@
 //
 // Why it can be copied between computers without losing anything: a log has one writer, and it
 // only gets longer. Two computers never change the same log, so there's nothing to merge.
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, utimesSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { addMonths } from "./days";
 import { readEvent, wallClock, writeEvent } from "./formats";
@@ -58,7 +58,10 @@ export class Store {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(device)) throw new Error(`A device name has small letters, digits and "-" only: ${device}`);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     for (const [name, text] of Object.entries({ "README.md": README, "settings.md": SETTINGS_FILE })) {
-      if (!existsSync(join(folder, name))) writeWhole(join(folder, name), text);
+      if (existsSync(join(folder, name))) continue;
+      writeWhole(join(folder, name), text);
+      // Dated long ago, so this untouched copy never looks newer than the one you edited on the other computer.
+      utimesSync(join(folder, name), 946_684_800, 946_684_800);
     }
     this.refresh();
   }
