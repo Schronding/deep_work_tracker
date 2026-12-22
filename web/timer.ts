@@ -1,14 +1,21 @@
 // timer.ts: the panel on the left. The timer, "what did you do?", and the list of the day.
 import type { Shift, State } from "../src/tracker";
-import { $, choice, clockFace, closeDialog, el, field, hhmm, long, nameOf, openDialog, send, values } from "./dom";
+import { $, choice, clockFace, closeDialog, el, field, forget, hhmm, isTyped, long, nameOf, openDialog, redraw, remembers, send, values } from "./dom";
+
+let somethingElse = false; // during the rest, you asked to start something else
 
 export function drawTimer(s: State) {
-  const panel = s.running ? running(s.running) : s.rest ? resting(s.rest) : start(s);
+  if (s.running) forget("start");
+  if (s.running || !s.rest) somethingElse = false;
+  const panel = s.running ? running(s.running) : s.rest && !somethingElse ? resting(s.rest, s) : start(s);
   $("timer").className = s.running ? s.running.depth : s.rest ? "rest" : "idle";
   $("timer").replaceChildren(panel, ...s.paused.map((p) =>
     el("div.paused", {}, el("span", {}, el("b", {}, "Paused: "), `${nameOf(p)}, ${long(p.worked)}`),
       el("button", { onclick: () => send({ do: "resume", session: p.id }) }, "Resume"), el("button.quiet", { onclick: () => send({ do: "stop", session: p.id }) }, "Finish"))));
-  $("log").replaceChildren(...list("Today", s.day), ...list("Yesterday", s.yesterday));
+}
+
+export function drawLog(s: State) {
+  $("log").replaceChildren(...list("Today", s.day, s), ...list("Yesterday", s.yesterday, s));
 }
 
 /** Every second: the digits, and nothing else. */
@@ -41,44 +48,47 @@ function running(r: Shift) {
   );
 }
 
-function resting({ session, until }: NonNullable<State["rest"]>) {
+function resting({ session, until }: NonNullable<State["rest"]>, s: State) {
   return el("div", {},
     el("p.kind", {}, "5 minutes to rest and write"),
     el("p.face", { id: "face" }, clockFace(until - Date.now())),
     session.note ? el("p", {}, "Written. Stay off the screen until the 5 minutes end.") : el("p", {}, "Stand up and look far away first. Then write:"),
     noteForm(session),
-    el("div.buttons", {}, el("button.quiet", { onclick: () => send({ do: "more", session: session.id }) }, "5 more minutes"), el("a", { href: "#start", onclick: () => $("timer").replaceChildren(start(latest!)) }, "Start something else")),
+    el("div.buttons", {}, el("button.quiet", { onclick: () => send({ do: "more", session: session.id }) }, "5 more minutes"), el("button.quiet", { onclick: () => { somethingElse = true; drawTimer(s); focusStart(); } }, "Start something else")),
   );
 }
 
+export const noteName = (s: Shift) => `note ${s.id}`;
+
 /** "What did you do?", with the tags, the skill it needed, and whether you got stuck. */
 function noteForm(s: Shift) {
-  const form = el<HTMLFormElement>("form.note", {
+  const form: HTMLFormElement = remembers(noteName(s), el<HTMLFormElement>("form.note", {
     onsubmit: async (e: Event) => {
       e.preventDefault();
       const v = values(form);
-      if (await send({ do: "note", session: s.id, text: v.text, project: v.project, detail: v.detail, skill: v.skill, stuck: v.stuck === "on" })) closeDialog();
+      if (await send({ do: "note", session: s.id, text: v.text, project: v.project, detail: v.detail, skill: v.skill, stuck: v.stuck === "on" })) {
+        forget(noteName(s));
+        closeDialog();
+        redraw();
+      }
     },
   },
     el("label.field", {}, el("span", {}, "What did you do, and what comes next?"), el("textarea", { name: "text", rows: 3, placeholder: "Did: ...  Next: ...", value: s.note })),
     el("div.pair", {}, field("Project", { name: "project", value: s.project, list: "projects" }), field("Doing", { name: "detail", value: s.detail, list: "details" })),
     el("div.pair", {}, field("Skill it needed (optional)", { name: "skill", value: s.skill, list: "skills" }), el("label.check", {}, el("input", { type: "checkbox", name: "stuck", checked: s.stuck }), "I got stuck on it")),
-    el("button.main", {}, "Save"));
+    el("button.main", {}, "Save")));
   return form;
 }
 
-let latest: State | null = null;
-
 /** Nothing is running: start an hour or a free timer. */
 function start(s: State) {
-  latest = s;
   const last = s.known.details.find((d) => d.mode === "hour");
   const chores = s.known.details.filter((d) => d.mode === "free").slice(0, 5);
   const go = (mode: string) => {
     const v = values(form);
     void send({ do: "start", mode, depth: v.depth, project: v.project, detail: v.detail });
   };
-  const form = el<HTMLFormElement>("form", { id: "start", onsubmit: (e: Event) => { e.preventDefault(); go("hour"); } },
+  const form: HTMLFormElement = remembers("start", el<HTMLFormElement>("form", { id: "start", onsubmit: (e: Event) => { e.preventDefault(); go("hour"); } },
     el("p.kind", {}, "Nothing is running"),
     field("What are you doing?", { name: "detail", list: "details", placeholder: "writing article 1", required: true, maxlength: 200 }),
     field("For which project?", { name: "project", list: "projects", placeholder: "none", maxlength: 60 }),
@@ -87,7 +97,7 @@ function start(s: State) {
     last && el("button.again", { type: "button", onclick: () => send({ do: "start", mode: "hour", depth: last.depth, project: last.project, detail: last.detail }) },
       el("b", {}, `Again: ${nameOf(last)}`), last.note && el("span", {}, last.note)),
     chores.length > 0 && el("div.chores", {}, ...chores.map((c) => el("button", { type: "button", onclick: () => send({ do: "start", mode: "free", depth: c.depth, project: c.project, detail: c.detail }) }, c.detail))),
-  );
+  ));
   return form;
 }
 
@@ -97,7 +107,7 @@ export function focusStart() {
 
 // ---- The day ---------------------------------------------------------------------------------
 
-function list(title: string, shifts: Shift[]) {
+function list(title: string, shifts: Shift[], state: State) {
   if (!shifts.length && title !== "Today") return [];
   const sum = (depth: string) => shifts.filter((s) => s.depth === depth).reduce((t, s) => t + s.worked, 0);
   return [
@@ -105,7 +115,7 @@ function list(title: string, shifts: Shift[]) {
       title === "Today" && el("button.quiet", { onclick: addTime }, "Add time")),
     el("ul", {}, ...shifts.map((s) => el(`li.${s.depth}`, {}, el("button", { onclick: () => edit(s) },
       el("span.when", {}, `${hhmm(s.started)}, ${s.running ? "running" : long(s.worked)}`), el("span", {}, nameOf(s)),
-      s.note ? el("span.said", {}, s.note) : s.mode === "hour" && s.ended ? el("span.said", {}, "Add a note") : null)))),
+      isTyped(noteName(s)) && s.id !== state.rest?.session.id ? el("span.soon", {}, "Your note isn't saved yet") : s.note ? el("span.said", {}, s.note) : s.mode === "hour" && s.ended ? el("span.said", {}, "Add a note") : null)))),
   ];
 }
 

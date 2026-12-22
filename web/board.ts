@@ -3,11 +3,14 @@
 import { NAMES, slots, inColumn } from "../src/board";
 import type { BoardCard, State } from "../src/tracker";
 import type { Card, Column } from "../src/types";
-import { $, closeDialog, dayName, el, field, long, openDialog, send, values } from "./dom";
+import { $, closeDialog, dayName, el, field, forget, long, openDialog, redraw, remembers, send, values } from "./dom";
 
 let s: State;
 let dragging: string | null = null;
 let laterOpen = false;
+
+/** The board waits while a card is in the air. */
+export const isDragging = () => dragging !== null;
 
 export function drawBoard(state: State) {
   s = state;
@@ -22,14 +25,21 @@ const dueText = (due: string) => {
   return `due ${near}`;
 };
 
-function capture() {
-  const form = el<HTMLFormElement>("form.capture", { onsubmit: async (e: Event) => {
+/** A form with one field. It's empty at once, ready for the next, and gets its text back if that didn't work. */
+function quick(name: string, command: (text: string) => object, ...inside: HTMLElement[]) {
+  const form: HTMLFormElement = remembers(name, el<HTMLFormElement>(`form.${name}`, { onsubmit: async (e: Event) => {
     e.preventDefault();
-    const input = form.querySelector("input")!;
-    if (await send({ do: "card", title: input.value })) input.value = "";
-    input.focus();
-  } }, el("input", { name: "title", placeholder: "A task or a thought, then Enter", "aria-label": "New card", maxlength: 200, required: true, autocomplete: "off" }), el("button", {}, "Add"));
+    const field = () => document.querySelector<HTMLInputElement>(`form[data-name=${name}] input`)!;
+    const text = field().value;
+    field().value = "";
+    forget(name);
+    if (!(await send(command(text))) && !field().value) field().value = text;
+  } }, ...inside));
   return form;
+}
+
+function capture() {
+  return quick("capture", (title) => ({ do: "card", title }), el("input", { name: "title", placeholder: "A task or a thought, then Enter", "aria-label": "New card", maxlength: 200, required: true, autocomplete: "off" }), el("button", {}, "Add"));
 }
 
 /** Moves a card, and if the column is full asks which one makes room. */
@@ -55,6 +65,7 @@ function takes(node: HTMLElement, to: Column, before: string | null = null) {
     e.stopPropagation();
     node.classList.remove("over");
     const card = s.cards.find((c) => c.id === dragging);
+    dragging = null;
     if (card && card.id !== before) void move(card, to, before);
   };
   return node;
@@ -78,7 +89,7 @@ function cardBox(c: BoardCard) {
     facts.length > 0 && el("p.facts", {}, ...facts),
     canStart && s.running?.card !== c.id && el("button.start", { title: `Start ${s.settings.workFor} minutes on it`, onclick: () => send({ do: "start", mode: "hour", depth: c.column, project: c.project, detail: c.detail || c.title, card: c.id }) }, "Start"));
   box.ondragstart = (e) => { dragging = c.id; e.dataTransfer?.setData("text/plain", c.title); box.classList.add("dragged"); };
-  box.ondragend = () => box.classList.remove("dragged");
+  box.ondragend = () => { dragging = null; box.classList.remove("dragged"); redraw(); };
   return takes(box, c.column, c.id);
 }
 
@@ -86,7 +97,7 @@ function done() {
   const { latest, total, thisMonth } = s.done;
   return takes(el("section.column.done", { "aria-label": NAMES.done },
     el("h2", {}, NAMES.done), el("p.count", {}, el("b", {}, total), ` finished, ${thisMonth} this month`),
-    el("ol", {}, ...latest.map((c) => el(`li.p${color(c.project)}`, { title: c.project || undefined }, c.title))),
+    el("ol", { "data-scrolls": true }, ...latest.map((c) => el(`li.p${color(c.project)}`, { title: c.project || undefined }, c.title))),
     total > latest.length && el("button.quiet", { onclick: async () => {
       const all = (await (await fetch("/api/done")).json()) as Card[];
       openDialog(el("h2", {}, `${all.length} finished`), el("ol.all", {}, ...all.map((c) => el("li", {}, el("small", {}, new Date(c.done!.at).toISOString().slice(0, 10)), ` ${c.title}`))));
@@ -103,7 +114,7 @@ function later() {
 
 function projects() {
   const [active, away] = [s.projects.filter((p) => p.active), s.projects.filter((p) => !p.active)];
-  const form = el<HTMLFormElement>("form", { onsubmit: (e: Event) => { e.preventDefault(); void send({ do: "project", name: values(form).name }); } },
+  const form = quick("project", (name) => ({ do: "project", name }),
     el("input", { name: "name", placeholder: "New project", "aria-label": "New project", maxlength: 60, required: true, autocomplete: "off" }));
   return el("div.projects", {}, el("h2", {}, "Projects", el("small", {}, `${active.length} of ${s.settings.projects}`)),
     ...active.map((p) => el(`button.p${p.color}`, { onclick: () => openProject(p.name) }, p.name)), form,

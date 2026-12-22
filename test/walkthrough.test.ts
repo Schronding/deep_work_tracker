@@ -36,7 +36,7 @@ async function until(code: string, wanted: unknown = true) {
 }
 const cards = (column: string) => `[...document.querySelectorAll(".column.${column} .card .title")].map((x) => x.textContent)`;
 const button = (words: string) => page.evaluate(`[...(document.querySelector("dialog[open]") ?? document).querySelectorAll("button, summary")].find((b) => b.textContent.startsWith(${JSON.stringify(words)}) && b.offsetParent).click()`);
-const fill = (name: string, text: string) => page.evaluate(`(() => { const f = [...(document.querySelector("dialog[open]") ?? document).querySelectorAll("[name=${name}]")].find((x) => x.offsetParent); f.value = ${JSON.stringify(text)}; })()`);
+const fill = (name: string, text: string) => page.evaluate(`(() => { const f = [...(document.querySelector("dialog[open]") ?? document).querySelectorAll("[name=${name}]")].find((x) => x.offsetParent); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 const drag = (title: string, to: string) => page.evaluate(`(() => {
   const data = new DataTransfer();
   const card = [...document.querySelectorAll(".card")].find((c) => c.querySelector(".title").textContent === ${JSON.stringify(title)});
@@ -81,18 +81,34 @@ test.skipIf(!browser)("a day with the tracker", async () => {
   await until(`document.querySelector("#timer .name")?.textContent`, "Blog: writing article 1");
   wait(10);
   await until(`document.querySelector("#face").textContent.split(":")[0] >= 44 && document.querySelector("#face").textContent.split(":")[0] <= 45`);
+
+  // Half a thought is typed while the board draws itself again, a minute later and with a new card.
+  await page.click(".capture input"); await page.type("Half a tho");
+  wait(1); tracker.do({ do: "card", title: "From somewhere else", column: "inbox", project: "", detail: "", due: "", link: "" });
+  await until(`${cards("inbox")}.includes("From somewhere else")`);
+  await page.type("ught"); await page.press("Enter");
+  await until(`${cards("inbox")}.includes("Half a thought") && document.activeElement.name === "title" && document.activeElement.value === ""`);
+  await page.type("next");
+  await until(`document.querySelector(".capture input").value`, "next");
+  await page.evaluate(`(() => { const f = document.querySelector(".capture input"); f.value = ""; f.dispatchEvent(new Event("input", { bubbles: true })); f.blur(); })()`);
+
   await button("Pause");
-  await until(`document.querySelector(".paused span")?.textContent`, "Paused: Blog: writing article 1, 10 min");
+  await until(`document.querySelector(".paused span")?.textContent`, "Paused: Blog: writing article 1, 11 min");
   wait(4);
   await button("Resume");
   await until(`document.querySelector("#timer .kind")?.textContent`, "Deep work");
-  wait(45.2);
+  wait(44.2);
   expect(rang).toContain("hour-done");
   expect(rang.filter((s) => s === "look-away").length).toBe(2);
 
   // The 5 minutes: what you did, the skill, and that you got stuck.
   await until(`document.querySelector("#timer .kind")?.textContent`, "5 minutes to rest and write");
-  await fill("text", "Did: the outline. Next: the ending"); await fill("skill", "rhetoric");
+  await page.click("#timer textarea"); await page.type("Did: the outline. ");
+  wait(6); // the 5 minutes end in the middle of the sentence
+  await page.type("Next: the ending");
+  await until(`document.querySelector("#timer textarea")?.value`, "Did: the outline. Next: the ending");
+  await until(`document.querySelector("#face").textContent`, "0:00");
+  await fill("skill", "rhetoric");
   await page.evaluate(`document.querySelector("#timer [name=stuck]").click()`);
   await button("Save");
   await until(`document.querySelector("#log .said")?.textContent`, "Did: the outline. Next: the ending");
@@ -106,6 +122,26 @@ test.skipIf(!browser)("a day with the tracker", async () => {
   await until(`document.querySelector("#timer .name")?.textContent`, "dishes");
   wait(20);
   await button("Finish");
+  await until(`document.querySelector("#start") !== null`);
+
+  // The page opened in the middle of a rest: something else can start, and an unsaved note is kept.
+  tracker.do({ do: "start", mode: "hour", depth: "shallow", project: "", detail: "email", card: "" });
+  wait(55.1);
+  await page.navigate(`http://127.0.0.1:${PORT}/?again`);
+  await until(`document.querySelector("#timer .kind")?.textContent`, "5 minutes to rest and write");
+  await fill("text", "half a note");
+  await button("Start something else");
+  await until(`document.activeElement?.closest("form")?.id`, "start");
+  await page.type("tea"); await button("Free timer");
+  await until(`document.querySelector("#timer .name")?.textContent`, "tea");
+  await until(`[...document.querySelectorAll("#log .soon")].map((x) => x.textContent)`, ["Your note isn't saved yet"]);
+  await page.evaluate(`document.querySelector("#log .soon").closest("button").click()`);
+  await until(`document.querySelector("dialog textarea").value`, "half a note");
+  await button("Save");
+  await until(`document.querySelectorAll("#log .soon").length`, 0);
+  await button("Finish");
+  await until(`document.querySelector("#timer .kind")?.textContent`, "5 minutes to rest and write"); // they aren't over yet
+  wait(6);
   await until(`document.querySelector("#start") !== null`);
 
   // Done, by mistake; undone; done.
@@ -122,12 +158,16 @@ test.skipIf(!browser)("a day with the tracker", async () => {
   await page.evaluate(`document.querySelector(".day.today .number").click()`);
   await fill("title", "Hand it in"); await button("Add");
   await until(`document.querySelector(".day.today .due")?.textContent`, "Hand it in");
+  await page.evaluate(`document.querySelector(".day.today .due").click()`);
+  await until(`document.querySelector("dialog [name=title]")?.value`, "Hand it in");
+  await fill("project", "Blog"); await button("Save");
+  await until(`document.querySelector(".day.today .due")?.title`, "Blog");
 
   // The month says what happened.
   await page.evaluate(`location.hash = "month"`);
   await until(`[...document.querySelectorAll(".tile b")].map((b) => b.textContent)`, ["55 min", "1", "1", "0%"]);
   await until(`document.querySelectorAll(".strokes i.finished").length`, 1);
-  await until(`[...document.querySelectorAll(".share summary span")].map((x) => x.textContent)`, ["Blog", "No project"]);
+  await until(`[...document.querySelectorAll(".share summary span")].map((x) => x.textContent)`, ["No project", "Blog"]);
   await until(`document.querySelector("#month").textContent.includes("rhetoric")`);
   await page.evaluate(`(() => { const t = document.querySelector(".review textarea"); t.value = t.value + "a good month"; })()`);
   await button("Save the review");
@@ -135,7 +175,7 @@ test.skipIf(!browser)("a day with the tracker", async () => {
 
   // Everything is still there after a reload, and after the tracker starts again from its files.
   await page.navigate(`http://127.0.0.1:${PORT}/?again`);
-  await until(cards("inbox"), ["Old plan", "Hand it in"]);
+  await until(cards("inbox"), ["Old plan", "From somewhere else", "Half a thought", "Hand it in"]);
   expect(new Tracker(new Store(join(folder, "data"), "desktop"), none, () => Date.now() + ahead).cards()).toEqual(tracker.cards());
 }, 40_000);
 

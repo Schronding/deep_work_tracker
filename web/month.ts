@@ -2,7 +2,7 @@
 // reports/ as text, so every chart here has its table there.
 import type { Month as Numbers } from "../src/month";
 import { heading } from "./calendar";
-import { $, dayName, el, field, long, openDialog, closeDialog, send, toast, values } from "./dom";
+import { $, closeDialog, dayName, el, field, forget, isTyped, long, openDialog, remembers, send, toast, values } from "./dom";
 
 const share = (e: Numbers["eyes"]) => (e.rang ? `${Math.round((100 * e.rested) / e.rang)}%` : "none yet");
 
@@ -55,14 +55,18 @@ function rename(what: string, from: string) {
   openDialog(form);
 }
 
+const startedFrom = new Map<string, string>(); // the text of the file when you began to change it
+
 function reviewForm(month: string, text: string) {
-  let before = text;
-  const area = el<HTMLTextAreaElement>("textarea", { value: text, rows: Math.max(14, text.split("\n").length + 2), "aria-label": "Your review" });
-  return el("form.review", { onsubmit: async (e: Event) => {
+  const name = `review ${month}`;
+  if (!isTyped(name)) startedFrom.set(month, text);
+  const area = el<HTMLTextAreaElement>("textarea", { name: "text", value: text, rows: Math.max(14, text.split("\n").length + 2), "aria-label": "Your review" });
+  return remembers(name, el<HTMLFormElement>("form.review", { onsubmit: async (e: Event) => {
     e.preventDefault();
-    const response = await fetch(`/api/review?m=${month}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: area.value, before }) });
+    const text = area.value;
+    const response = await fetch(`/api/review?m=${month}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, before: startedFrom.get(month) }) });
     const answer = await response.json();
-    if (response.ok) before = area.value;
+    if (response.ok) { startedFrom.set(month, text); forget(name); }
     toast(answer.said ?? answer.problem, !response.ok);
-  } }, el("h2", {}, "Your review", el("small", {}, `It's kept in reviews/${month}.md, to read or continue in Obsidian.`)), area, el("button.main", {}, "Save the review"));
+  } }, el("h2", {}, "Your review", el("small", {}, `It's kept in reviews/${month}.md, to read or continue in Obsidian.`)), area, el("button.main", {}, "Save the review")));
 }

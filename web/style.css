@@ -107,7 +107,7 @@ small.over, .soon { color: var(--alert); font-weight: 600; }
 .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; } .weekday { color: var(--soft); padding-left: 8px; }
 .day { min-height: 104px; padding: 4px; border-radius: 8px; background: var(--surface); overflow: hidden; } .day.outside { opacity: .5; } .day.today { box-shadow: inset 0 0 0 2px var(--deep); }
 .number { border: 0; background: none; padding: 2px 8px; } .worked { color: var(--deep); font-size: 14px; }
-.due { display: block; margin-top: 3px; padding: 2px 8px; border-radius: 6px; background: var(--deep-water); font-size: 14px; overflow-wrap: anywhere; } .due.finished { text-decoration: line-through; color: var(--soft); } .due.late { outline: 1px solid var(--alert); }
+.due { display: block; width: 100%; margin-top: 3px; padding: 2px 8px; border: 0; text-align: left; border-radius: 6px; background: var(--deep-water); font-size: 14px; overflow-wrap: anywhere; } .due.finished { text-decoration: line-through; color: var(--soft); } .due.late { outline: 1px solid var(--alert); }
 .hint { margin-top: 12px; color: var(--soft); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .tile, figure, .review { padding: 16px; border-radius: 14px; background: var(--surface); } .tile > * { display: block; } .tile b { font-size: 32px; line-height: 1.25; }

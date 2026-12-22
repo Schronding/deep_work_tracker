@@ -1,12 +1,14 @@
 // app.ts: the page. It listens to the tracker, and each part draws itself from the state it gets.
 import type { State } from "../src/tracker";
-import { drawBoard } from "./board";
+import { drawBoard, isDragging } from "./board";
 import { drawCalendar } from "./calendar";
-import { $, el, long, send } from "./dom";
+import { $, el, isTyped, keepingYourPlace, long, send } from "./dom";
 import { drawMonth } from "./month";
-import { drawTimer, fixSession, focusStart, tick } from "./timer";
+import { drawLog, drawTimer, fixSession, focusStart, noteName, tick } from "./timer";
 
-let state: State | null = null;
+let state: State | null = null; // as the tracker sent it
+let shown: State | null = null; // as it's drawn: see draw()
+let writing: State["rest"] = null;
 let behind = 0; // this computer's clock against the tracker's (they're the same one, except on a phone)
 const drawn = new Map<string, string>();
 
@@ -15,16 +17,21 @@ function part(name: string, shows: unknown, draw: () => void) {
   const now = JSON.stringify(shows);
   if (drawn.get(name) === now) return;
   drawn.set(name, now);
-  draw();
+  keepingYourPlace(draw);
 }
 
 function draw() {
   if (!state) return;
-  const s = state;
+  // When the 5 minutes end and you're still writing, the form stays until you save it.
+  if (state.rest) writing = state.rest;
+  else if (state.running || (writing && !isTyped(noteName(writing.session)))) writing = null;
+  const s = (shown = { ...state, rest: writing });
   const { running, paused, rest, day, yesterday, cards, done, projects, known } = s;
-  const still = (list: typeof day) => list.map(({ worked, spans, ...rest }) => [rest, spans]);
-  part("timer", [running?.id, running?.goal, running?.note, running?.project, running?.detail, paused.map((p) => p.id), rest?.session.id, rest?.session.note, still(day), still(yesterday)], () => drawTimer(s));
-  part("board", [cards.map((c) => ({ ...c, worked: Math.round(c.worked / 60_000) })), done, projects, running?.card, s.settings, s.today], () => drawBoard(s));
+  const minutes = <T extends { worked: number }>(list: T[]) => list.map((x) => ({ ...x, worked: Math.round(x.worked / 60_000) }));
+  part("timer", [running?.id, running?.goal, running?.project, running?.detail, paused.map((p) => p.id), rest?.session.id, rest?.session.note, known.details.slice(0, 1), known.details.filter((d) => d.mode === "free").slice(0, 5)], () => drawTimer(s));
+  part("log", [minutes(day), minutes(yesterday), [...day, ...yesterday].map((x) => isTyped(noteName(x))), rest?.session.id], () => drawLog(s));
+  if (!isDragging()) part("board", [minutes(cards), done, projects, running?.card, s.settings, s.today], () => drawBoard(s));
+  part("deadlines", [cards.map((c) => [c.id, c.title, c.due, c.project]), done.total], () => { if (location.hash.startsWith("#calendar")) go(); });
   part("status", [s.quietUntil, s.eyes.here], () => {
     const quiet = s.quietUntil > s.now;
     $("status").replaceChildren(
@@ -47,9 +54,9 @@ function draw() {
 }
 
 function second() {
-  if (!state) return;
+  if (!state || !shown) return;
   const now = Date.now() - behind;
-  tick(state, now);
+  tick(shown, now);
   const eyes = $("eyes");
   if (eyes) eyes.textContent = state.eyes.here ? `Eyes: rest in ${long(Math.max(60_000, state.eyes.in - (now - state.now)))}` : "Eyes: resting";
 }
@@ -80,6 +87,7 @@ function listen() {
 }
 
 addEventListener("hashchange", go);
+addEventListener("redraw", draw);
 setInterval(second, 1000);
 go();
 listen();
