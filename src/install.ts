@@ -42,10 +42,11 @@ export async function install(config: ReturnType<typeof readConfig>) {
   const folders: string[] = [];
   for (const [program, name] of Object.entries(PACKAGES)) {
     if (existsSync(`${SYSTEM}/${program}`)) continue;
+    folders.push(join(TOOLS, name, "bin"));
+    if (existsSync(join(TOOLS, name, "bin", program))) continue; // from last time, so a repair works offline
     console.log(`Getting ${name} from nixpkgs...`);
     mkdirSync(TOOLS, { recursive: true });
     await run("nix", "build", `nixpkgs#${name}`, "--out-link", join(TOOLS, name));
-    folders.push(join(TOOLS, name, "bin"));
   }
   const path = [...folders, SYSTEM].join(":");
 
