@@ -244,8 +244,8 @@ export class Tracker {
       case "move": {
         const card = this.#card(command.card);
         const { to } = command;
-        const events = [{ kind: "change", card: card.id, column: to, order: placeBefore(cards, to, command.before, card.id) } as Happening];
         const swap = command.swap ? this.#card(command.swap) : null;
+        const events: Happening[] = [{ kind: "change", card: card.id, column: to, order: swap?.order ?? placeBefore(cards, to, command.before, card.id) }];
         const reason = whyNot(swap ? cards.filter((c) => c !== swap) : cards, card, to, settings);
         if (reason) throw new Refused(reason);
         // The two change places. From Done or Later there's always room for the other one.

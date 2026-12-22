@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Deep Work</title>
+  <link rel="icon" href="/icons/clock.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <nav aria-label="Pages">
+      <a href="#today">Today</a>
+      <a href="#calendar">Calendar</a>
+      <a href="#month">Month</a>
+    </nav>
+    <div id="status"></div>
+  </header>
+  <div id="problems" role="status"></div>
+  <main>
+    <section id="today" class="page">
+      <div id="side">
+        <div id="timer"></div>
+        <div id="log"></div>
+      </div>
+      <div id="board"></div>
+    </section>
+    <section id="calendar" class="page" hidden></section>
+    <section id="month" class="page" hidden></section>
+  </main>
+  <dialog id="dialog"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <datalist id="projects"></datalist>
+  <datalist id="details"></datalist>
+  <datalist id="skills"></datalist>
+</body>
+</html>
